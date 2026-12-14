@@ -1,0 +1,6 @@
+# Copy to TROOP_DATA/library.toml and use absolute paths as seen by the server.
+# Pick a root with Movies and TV beneath it, or set individual directories.
+root = '/data'
+# root = '\\fileserver\video'
+# movies = '/mnt/Films'
+# tv = '/mnt/Series'

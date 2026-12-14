@@ -1,0 +1,8 @@
+[Unit]
+Description=Handle @TITLE@ administrator requests
+
+[Path]
+PathExistsGlob=@LOCAL@/login/update.*
+
+[Install]
+WantedBy=multi-user.target

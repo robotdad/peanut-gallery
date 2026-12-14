@@ -1,0 +1,25 @@
+services:
+  app:
+    image: ${APP_IMAGE:?Supply a verified image ID}
+    user: "@APP_UID@:@WEB_UID@"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 320
+    mem_limit: 4g
+    cpus: 3
+    stop_grace_period: 180s
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    environment:
+      TROOP_ORIGIN: "@ORIGIN@"
+      TROOP_NAS: /media
+      TROOP_DATA: /data
+      OPENBLAS_NUM_THREADS: 1
+    volumes:
+      - {type: bind, source: "@LOCAL@/app.json", target: /etc/app.json, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "@LOCAL@/data", target: /data, bind: {create_host_path: false}}
+      - {type: bind, source: "@LOCAL@/sockets", target: /run/app, bind: {create_host_path: false}}
+      - {type: bind, source: "@MOVIES@", target: /media/Movies, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "@TV@", target: /media/TV, read_only: true, bind: {create_host_path: false}}

@@ -1,0 +1,455 @@
+"""The media boundary. Only server-selected roots and retained source IDs enter Outtake."""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import tomllib
+from pathlib import Path, PureWindowsPath
+from fractions import Fraction
+from urllib.parse import parse_qs, urlsplit
+
+from fastapi import HTTPException
+from outtake import Outtake, OuttakeError, Settings
+from PIL import ImageFont
+
+HOME = Path(__file__).resolve().parent
+DATA = Path(os.getenv("TROOP_DATA", HOME.parent / "projects" / "loop-troop")).resolve()
+WEEK = 7 * 86400
+work = threading.Lock()
+
+
+def media_config(folder, env):
+    """Read deployment settings before the workstation chooses its separate data directory."""
+    file = folder / "library.toml"
+    values = {}
+    if file.is_file() and "TROOP_NAS" not in env:
+        with file.open("rb") as stream:
+            values = tomllib.load(stream)
+        if values.keys() - {"root", "movies", "tv"}:
+            raise ValueError("library.toml accepts root, movies and tv.")
+
+    def location(key, default=None):
+        value = env.get(key, default)
+        if value is None:
+            return None
+        if not isinstance(value, str) or not Path(value).is_absolute() or ".." in Path(value).parts:
+            raise ValueError(f"Use an absolute directory for {key}.")
+        return Path(value)
+
+    root = location("TROOP_NAS", values.get("root"))
+    overrides = {kind: location("TROOP_"+kind.upper(), values.get(kind.lower())) for kind in ("Movies","TV")}
+    return root, overrides
+
+
+NAS, MEDIA_DIRS = media_config(DATA, os.environ)
+
+
+def media_root(kind):
+    if kind not in MEDIA_DIRS:
+        raise HTTPException(400, "Choose Movies or TV.")
+    return MEDIA_DIRS[kind] or (NAS / kind if NAS is not None else None)
+
+
+def media_ref(kind, path):
+    """Only server-chosen library sources get a portable identity. Never remap an import."""
+    if kind not in MEDIA_DIRS:
+        return None
+    root = media_root(kind)
+    if root is not None and path.is_relative_to(root):
+        return {"kind": kind, "relative": path.relative_to(root).as_posix()}
+    return None
+
+
+def from_ref(ref):
+    kind, relative = ref.get("kind"), ref.get("relative")
+    if kind not in MEDIA_DIRS or not isinstance(relative, str):
+        return None
+    root = media_root(kind)
+    if (not root or not relative or PureWindowsPath(relative).anchor or "\\" in relative
+            or any(part in ("", ".", "..") for part in relative.split("/"))):
+        return None
+    return root / relative
+
+
+def library(uid, kind, output=None):
+    base = DATA / "people" / uid
+    if kind in ("Movies", "TV"):
+        root = media_root(kind)
+        if not root:
+            raise HTTPException(503, f"Set the {kind} directory in library.toml or TROOP_NAS.")
+        if not root.is_dir():
+            raise HTTPException(503, "The family library is offline. Check the NAS drive.")
+    elif kind == "archive":
+        # Receipt access does not need the NAS. Never expose this root for discovery.
+        root = DATA / "empty-root"
+        root.mkdir(parents=True, exist_ok=True)
+    elif kind in ("youtube", "gif"):
+        root = base / ("imports" if kind == "youtube" else "recuts")
+        root.mkdir(parents=True, exist_ok=True)
+    else:
+        raise HTTPException(400, "Choose a source.")
+    return Outtake(Settings(source_roots=(str(root),), output_root=str(output or base / "exports"),
+                            state_root=str(base / "state" / kind),
+                            limits={"timeout_seconds": 600, "max_output_bytes": 32 * 1024**2}))
+
+
+def examples(folder):
+    """Only deliberately curated local GIFs."""
+    if not folder.is_dir():
+        return {}
+    items = {}
+    files = (p for p in folder.glob("*.gif") if not p.is_symlink() and p.is_file())
+    for path in sorted(files, key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        if not path.is_file() or path.is_symlink() or path.resolve().parent != folder.resolve():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(6) not in (b"GIF87a", b"GIF89a"):
+                continue
+        items["example_" + hashlib.sha256(path.name.encode()).hexdigest()] = path
+    return items
+
+
+def example_info(path):
+    """Optional public-facing film and dialogue only, never an Outtake receipt."""
+    meta = path.with_suffix(".json")
+    if not meta.is_file() or meta.is_symlink() or meta.stat().st_size > 8192:
+        return {}
+    try:
+        info = json.loads(meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: info[k] for k in ("film", "caption", "keywords")
+            if isinstance(info, dict) and isinstance(info.get(k), str)}
+
+
+def search(tool, kind, query):
+    """Prioritize title folders so a large TV series cannot crowd out later titles."""
+    root = media_root(kind)
+    folders, items, partial = [], [], False
+    words = re.findall(r"\w+", query.casefold())
+    if not words:
+        raise HTTPException(400, "Type a title or part of one.")
+    with os.scandir(root) as entries:
+        for index, entry in enumerate(entries):
+            if index >= 5000:
+                partial = True
+                break
+            if (not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False)
+                    and not entry.is_symlink() and not entry.is_junction()
+                    and all(w in entry.name.casefold() for w in words)):
+                folders.append(entry.path)
+    # Also handles flat libraries and searches containing a season/episode number.
+    scopes = sorted(folders)[:8] if folders else [str(root)]
+    partial |= len(folders) > 8
+    for scope in scopes:
+        result = tool.catalog(title="" if folders else query, scope=scope,
+                              limit=100, scan_limit=2500 if folders else 20000)
+        partial |= not result["scope_complete"]
+        items.extend(dict(id=r["id"], label=r["label"]) for r in result["sources"])
+        if len(items) >= 100:
+            partial = True
+            break
+    return {"items": sorted(items[:100], key=lambda x: x["label"]), "partial": partial}
+
+
+def youtube_id(link):
+    try:
+        u = urlsplit(link.strip())
+        if u.scheme == "https" and u.netloc.lower() in (
+            "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"
+        ):
+            if u.netloc.lower() == "youtu.be":
+                key = u.path[1:]
+            elif u.path == "/watch":
+                key = parse_qs(u.query).get("v", [""])[0]
+            elif u.path.startswith(("/shorts/", "/live/", "/embed/")):
+                key = u.path.split("/")[-1]
+            else:
+                key = ""
+            if re.fullmatch(r"[A-Za-z0-9_-]{11}", key):
+                return key
+    except ValueError:
+        pass
+    raise HTTPException(400, "Paste an HTTPS YouTube video, Shorts or youtu.be link.")
+
+
+def expire():
+    for cache in ("imports", "recuts"):
+        for clip in (DATA / "people").glob(f"*/{cache}/*/clip.mp4"):
+            if (re.fullmatch("[a-f0-9]{32}", clip.parent.name)
+                    and not clip.is_symlink() and clip.stat().st_mtime < time.time() - WEEK):
+                clip.unlink(missing_ok=True)
+
+
+def fetch(uid, link, start):
+    """Reuse a private 20s excerpt. Never use arbitrary URLs, filenames, cookies or config."""
+    key = youtube_id(link)
+    token = hashlib.sha256(f"{key}:{start}".encode()).hexdigest()[:32]
+    imports = DATA / "people" / uid / "imports"
+    folder = imports / token
+    folder.mkdir(parents=True, exist_ok=True)
+    clip = folder / "clip.mp4"
+    if not clip.exists():
+        if len(list(imports.glob("*/clip.mp4"))) >= 30:
+            raise HTTPException(429, "You already have 30 clips this week. Reuse one or try later.")
+        if not shutil.which("yt-dlp"):
+            raise HTTPException(503, "YouTube imports need yt-dlp on the host.")
+        with tempfile.TemporaryDirectory(dir=imports) as tmp:
+            # Public progressive video only. yt-dlp delegates section seeking to FFmpeg.
+            url = "https://www.youtube.com/watch?v=" + key
+            try:
+                subprocess.run(["yt-dlp", "--ignore-config", "--no-playlist", "--no-cache-dir",
+                                "--no-progress", "--no-part", "--no-overwrites",
+                                "--match-filter", "!is_live & !was_live",
+                                "--socket-timeout", "10", "--retries", "1",
+                                "--max-filesize", "500M", "-f",
+                                "bv[height<=720][ext=mp4][protocol=https]/b[height<=720][ext=mp4][protocol=https]",
+                                "--download-sections", f"*{start}-{start + 20}",
+                                "--force-keyframes-at-cuts", "-o", "part.mp4", url],
+                               cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               check=True, timeout=150)
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                                "-i", "part.mp4", "-t", "20", "-map", "0:v:0", "-an", "-sn", "-dn",
+                                "-map_metadata", "-1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                                "-preset", "veryfast", "-crf", "21", "clip.mp4"],
+                               cwd=tmp, check=True, timeout=60, stderr=subprocess.DEVNULL)
+                result = Path(tmp) / "clip.mp4"
+                if not 0 < result.stat().st_size <= 32 * 1024**2:
+                    raise ValueError()
+                (folder / "source.json").write_text(json.dumps(
+                    {"video": key, "start": start, "imported": time.time()}), encoding="utf-8")
+                result.replace(clip)
+            except (subprocess.SubprocessError, OSError, ValueError):
+                raise HTTPException(422, "Couldn't fetch that segment. Check the time and public "
+                                    "availability, or update yt-dlp on the host.") from None
+    return folder, f"YouTube {key} at {start}s"
+
+
+def recent(uid, tool):
+    items = []
+    for clip in (DATA / "people" / uid / "imports").glob("*/clip.mp4"):
+        meta = clip.parent / "source.json"
+        if not meta.is_file():
+            continue
+        record = json.loads(meta.read_text(encoding="utf-8"))
+        items.append({"id": resolve(tool, clip.parent, "clip.mp4"),
+                      "label": f"YouTube {record['video']} at {record['start']}s",
+                      "expires": record["imported"] + WEEK})
+    return sorted(items, key=lambda item: item["expires"], reverse=True)
+
+
+def resolve(tool, folder, name):
+    matches = tool.catalog(scope=str(folder), limit=40, scan_limit=100)["sources"]
+    for row in matches:
+        if Path(row["path"]).name == name:
+            return row["id"]
+    raise HTTPException(404, "This source isn't available.")
+
+
+def gif_source(uid, path):
+    """Outtake accepts video. Give it only the visible GIF if the source is unavailable."""
+    if path.stat().st_size > 32 * 1024**2:
+        raise HTTPException(422, "This GIF is too large to edit without its source.")
+    with path.open("rb") as stream:
+        key = hashlib.file_digest(stream, "sha256").hexdigest()[:32]
+    tool = library(uid, "gif")
+    root = DATA / "people" / uid / "recuts"
+    clip = root / key / "clip.mp4"
+    if not clip.exists():
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            temp = Path(folder) / "clip.mp4"
+            try:
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                                "-f", "gif", "-ignore_loop", "1", "-i", str(path), "-t", "12",
+                                "-an", "-vf", "fps=10,scale='min(480,iw)':-2,pad=ceil(iw/2)*2:ih",
+                                "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(temp)],
+                               timeout=45, check=True, stderr=subprocess.DEVNULL)
+            except (subprocess.SubprocessError, OSError):
+                raise HTTPException(422, "Could not open the saved animation for editing.") from None
+            clip.parent.mkdir(exist_ok=True)
+            temp.replace(clip)
+    return tool, resolve(tool, clip.parent, clip.name)
+
+
+def example_plan(path, folder):
+    # The private recipe is keyed to the exact bytes, never to a client-provided path.
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    record = folder / (digest + ".json")
+    if record.is_file() and not record.is_symlink():
+        return json.loads(record.read_text(encoding="utf-8"))
+    return {}
+
+
+def reopen(uid, path, plan, settings):
+    """Re-discover only within this editor's roots. Never hand out another user's import."""
+    source = plan.get("source", {})
+    ref = settings.get("media") or plan.get("media")
+    original = from_ref(ref) if ref else Path(source["path"]) if source else None
+    roots = {"Movies": media_root("Movies"), "TV": media_root("TV"),
+             "youtube": DATA / "people" / uid / "imports",
+             "gif": DATA / "people" / uid / "recuts"}
+    for kind, root in roots.items():
+        if not original or not root or not original.is_relative_to(root) or (ref and kind != ref["kind"]):
+            continue
+        try:
+            if (not original.is_file() or not original.resolve().is_relative_to(root.resolve())
+                    or original.stat().st_size != source["bytes"]):
+                break
+            tool = library(uid, kind)
+            matches = tool.catalog(scope=str(original.parent), title=original.name[:200],
+                                   limit=100, scan_limit=20000)["sources"]
+            sid = next(item["id"] for item in matches if Path(item["path"]) == original)
+            info = tool.source_details(sid, fingerprint_source=False)
+        except (OSError, OuttakeError, StopIteration, HTTPException):
+            break
+        overlay = plan.get("overlay") or {}
+        cues = [c for c in plan.get("cues", []) if c.get("enabled", True)
+                and (c["origin"] != "caption" or plan["captions_enabled"])]
+        y = (overlay or (cues[0] if cues else {})).get("y", .9)
+        position = settings.get("position") or ("top" if y < .2 else "middle" if y < .6 else "bottom")
+        lines = []
+        # Convert imported subtitle cues to editable, cut-relative lines when possible.
+        for c in cues:
+            start = round(max(c["start"], plan["start"]) - plan["start"], 3)
+            end = round(min(c["end"], plan["end"]) - plan["start"], 3)
+            if start < end:
+                lines.append(dict(start=start, end=end, text=c["text"]))
+        if (overlay or len(lines) > 12 or any(len(line["text"]) > 120 for line in lines)
+                or any(a["end"] > b["start"] for a, b in zip(lines, lines[1:]))):
+            lines = []
+        return dict(kind=kind, source=sid, duration=info["source"]["duration"],
+                    tracks=info["caption_tracks"], start=plan["start"], end=plan["end"],
+                    lines=settings.get("lines") or lines, position=position,
+                    caption=settings.get("caption", overlay.get("text", "")),
+                    subtitles=bool(plan["captions_enabled"] and not lines),
+                    track=settings.get("track"), flattened=kind == "gif")
+    tool, sid = gif_source(uid, path)
+    duration = tool.source_details(sid, fingerprint_source=False)["source"]["duration"]
+    return dict(kind="gif", source=sid, duration=duration, tracks=[], start=0, end=min(12,duration),
+                lines=[], position="top", caption="", subtitles=False, track=None, flattened=True)
+
+
+def provider(user):
+    # Personal OAuth is restricted to the first, local owner. Gemini is a separate opt-in.
+    if user["owner"]:
+        model = os.getenv("TROOP_CHATGPT_MODEL")
+        saved = DATA / "owner-model.txt"
+        if model is None and saved.exists():
+            model = saved.read_text(encoding="utf-8").strip()
+        if model:
+            return "openai-chatgpt", model
+    if (model := os.getenv("TROOP_GEMINI_MODEL")) and (
+            os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")):
+        return "gemini", model
+    return None
+
+
+def suggest(tool, user, request):
+    config = provider(user)
+    if not config:
+        raise HTTPException(403, "Smart search isn't connected for this account.")
+    name, model = config
+    details = tool.source_details(request.source, fingerprint_source=False)
+    result = tool.find(
+        {"request_id": request.request_id, "title": Path(details["source"]["path"]).stem[:200],
+         "description": request.query, "source_ids": [request.source]},
+        {"provider": name, "model": model, "allow_request": True, "allow_metadata": True,
+         "allow_captions": True, "allow_frames": request.frames, "vision": request.frames,
+         "max_frames": 12 if request.frames else 0, "max_model_calls": 6,
+         "max_tool_calls": 16, "max_text_bytes": 80000, "max_image_bytes": 4000000})
+    candidates = [{"id": x["id"], "start": x["start"], "end": x["end"],
+                   "text": x["explanation"], "uncertainty": x["uncertainty"]}
+                  for x in result.get("candidates", []) if x["source_id"] == request.source]
+    code = result.get("error", {}).get("code")
+    hint = "No supported cut yet. Try a line of dialogue or add a more specific clue."
+    if code and code != "INSUFFICIENT_EVIDENCE":
+        hint = f"Smart search couldn't finish ({code}). Check the host login and model settings."
+    return {"finding": result["id"], "hits": candidates, "hint": hint}
+
+
+def caption_overlay(source, text, position):
+    try:
+        aspect = float(Fraction(source.get("sample_aspect_ratio", "1:1").replace(":", "/")))
+    except (ValueError, ZeroDivisionError):
+        aspect = 1
+    width = max(1, source["width"] * aspect)
+    height = source["height"] * min(1, 480 / width)
+    width = min(width, 480)
+    for size in range(int(min(40, max(12, height * .098))), 9, -1):
+        font = ImageFont.load_default(size=size)
+        lines = []
+        for paragraph in text.splitlines():
+            line = ""
+            for word in paragraph.split():
+                joined = (line + " " + word).strip()
+                if line and font.getlength(joined) > width * .91:
+                    lines.append(line)
+                    line = word
+                else:
+                    line = joined
+            lines.append(line)
+        ratio = len(lines) * (size + 7) / height
+        if ratio <= .52 and len(lines) <= 4 and all(font.getlength(v) <= width * .91 for v in lines):
+            y = {"top": .05, "middle": (1 - ratio) / 2, "bottom": .96 - ratio}
+            return {"text": "\n".join(lines), "size": size, "outline_width": max(1, size//12),
+                    "y": y[position]}
+    raise HTTPException(422, "That caption won't fit. Shorten it or break up long words.")
+
+
+def validate_cut(edit, duration):
+    if edit.start < 0 or edit.end <= edit.start or edit.end - edit.start > 12.0001 or edit.end > duration + .001:
+        raise HTTPException(422, "Choose a cut up to 12 seconds inside the clip.")
+    if edit.lines and (edit.subtitles or edit.caption):
+        raise HTTPException(422, "Use timed dialogue on its own so the captions don't overlap.")
+    last = 0
+    for line in edit.lines:
+        if line.start < last or line.start >= line.end or line.end > edit.end - edit.start + .0001:
+            raise HTTPException(422, "Keep dialogue lines in order, inside the cut, without overlap.")
+        last = line.end
+
+
+def make_plan(tool, edit):
+    source = tool.source_details(edit.source, fingerprint_source=False)["source"]
+    validate_cut(edit, source["duration"])
+    values = dict(start=edit.start, end=edit.end, title=edit.title, overlay=None,
+                  captions_enabled=False)
+    if edit.finding and edit.candidate:
+        finding = tool.get_finding(edit.finding)
+        if not any(c["id"] == edit.candidate and c["source_id"] == edit.source
+                   for c in finding["candidates"]):
+            raise HTTPException(400, "Pick a proposal from this video.")
+        base = tool.select(edit.finding, edit.candidate, format="gif", profile="mobile")
+        plan = tool.revise(base, values)
+    else:
+        plan = tool.plan(source["path"], format="gif", profile="mobile", **values)
+    if edit.subtitles:
+        plan = tool.import_captions(plan, track=edit.track)
+        if plan.caption_status == "needs_selection":
+            raise HTTPException(422, "Choose the subtitle track for this clip.")
+    # Use the inspected pixel aspect ratio, including anamorphic DVD sources.
+    shape = plan.source.model_dump()
+    changes = {}
+    if edit.caption:
+        changes["overlay"] = caption_overlay(shape, edit.caption, edit.position)
+    if edit.lines:
+        changes["cues"] = [dict(id=f"cue_line{i}", start=edit.start + line.start,
+                                end=edit.start + line.end,
+                                **caption_overlay(shape, line.text, edit.position))
+                           for i, line in enumerate(edit.lines)]
+    elif edit.subtitles and plan.cues:
+        # Retain original times, IDs and evidence, wrapping each line for the GIF.
+        cues = []
+        for cue in plan.cues:
+            entry = cue.model_dump()
+            if cue.origin == "caption" and cue.text.strip():
+                position = "top" if edit.caption and edit.position == "bottom" else "bottom"
+                entry.update(caption_overlay(shape, cue.text, position))
+            cues.append(entry)
+        changes["cues"] = cues
+    return tool.revise(plan, changes) if changes else plan

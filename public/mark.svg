@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" stroke-linecap="round" stroke-linejoin="round">
+  <title>Flying tomato peanut</title>
+  <path d="m4 39 10-5M13 26l19-9M4 63l4-2" stroke="#451811" stroke-width="5"/>
+  <g stroke="#451811" stroke-width="4.6">
+    <path fill="#ff4327" d="M42 38C42 23 53 14 65 15C85 13 97 32 88 48Q82 59 66 59Q60 58 60 64C60 85 35 95 21 80C7 65 17 40 38 42Q42 42 42 38Z"/>
+    <path fill="#d72413" stroke="none" d="M87 31C94 51 72 63 53 52Q56 51 59 51Q80 52 87 31ZM58 62C58 82 36 93 21 76Q44 87 58 62Z"/>
+    <path fill="none" d="M66 59Q54 59 49 50"/>
+    <path fill="none" stroke="#fff2bc" stroke-width="5" d="M48 36q1-5 6-8M24 65q0 4 4 7"/>
+    <path fill="#40bf57" stroke-width="3.8" d="M68 14Q67 8 60 4L57 9L61 15L49 16L61 21L60 29L70 23L81 28L77 19L89 14L75 13L78 4Z"/>
+    <path fill="#40bf57" stroke-width="3.8" d="M29 44L21 38L17 42L22 47L11 52L24 53L29 61L32 51L43 48L34 44L36 35Z"/>
+  </g>
+</svg>

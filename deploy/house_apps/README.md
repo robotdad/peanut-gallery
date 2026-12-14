@@ -1,0 +1,30 @@
+# House Apps
+
+Reusable LAN authentication and signed deployment for a Linux Docker app. Adapted from [Shadow Cauldron](https://github.com/robotdad/shadow-cauldron) under the MIT license. Each installation owns its account allowlist, session cookies, credentials, service users, sockets, version history and signing key. This is shared code with separate sign-ins per application.
+
+## Application contract
+
+Keep this directory under deploy/ in a repository. Provide a reviewed deploy/Dockerfile, deploy/Dockerfile.dockerignore with one explicit !filename per UTF-8 app source and a deploy/compose.yaml with a single app service. Use an immutable APP_IMAGE, a non-root user, read-only source mounts, private writable data and an isolated socket directory. Never run the application with access to Docker. The proxy is the only HTTP ingress. Its authenticated subrequest overwrites X-House-User with the stable member identifier and removes cookies. Never expose the app on a second listener. Validate the origin and membership again in the app. Do not use preview accounts as hosted identities.
+
+Serve HTTP over sockets/app.sock with mode 0660 and the proxy group. Read app.json for the origin and member mapping. Implement GET /_house/health on the private socket with JSON booleans ready and active. Include active renders, writes and long-running jobs. Put account management at /login?manage=1, update administration at /admin/updates and sign out through POST /auth/logout with the X-House header set to 1, JSON body {} and the configured Origin. The broker independently enforces update access.
+
+## First installation
+
+For a private LAN with UGOS, Linux systemd, nginx with auth_request, Python 3.11+, OpenSSH signatures, Docker and Compose v2+. Use a dedicated trusted host name where possible. Configure a verified TLS certificate, a private subnet and unshared service IDs. Verify personal folders are isolated and the accounts have /home/USERNAME. The host login service checks UGOS on loopback with the administrator-supplied certificate fingerprint. It discards passwords and NAS response tokens. The broker uses an eight-hour session and optional 30-day device tokens. Recovery codes expire after two minutes.
+
+1. Review the source and host templates. Create a private copy of [example.json](example.json) outside the repo. Use the existing OS account names, stable lowercase IDs, independent UID values, verified UGOS certificate SHA-256, TLS paths and public release key. Prepare a root-owned Python dependency directory with webauthn==2.8.0 and cryptography==51.0.1 and dependencies. Pin a known base image and audit application dependencies for your installation. Only the designated media account requires read access to the video folders.
+2. As administrator run `python3 -I -B deploy/house_apps/install.py /private/installation.json` on a fresh host path. This creates /etc/APP, persistent state, private recovery directories and systemd templates. APP below means your configured slug. No services start during this step. Never rerun over existing data. Validate nginx and the rendered units before enabling them.
+3. Use the release procedure below. Run `DOCKER_BUILDKIT=0 python3 -I -B /etc/APP/update/companion.py /etc/APP/update --bootstrap v0.1.0-preview.1`. This verifies the signed bundle, builds locally and checks the first container. A private update/seed/TAG/ directory containing the same two signed assets can supply the first build if needed.
+4. Enable and start APP-auth.socket, one APP-code@USERNAME.socket per member, APP-web.service, APP-update.path and APP-update.timer. Check login, account isolation, read-only mounts, preview, save, restart and recovery before inviting users. Keep real credentials, model files, databases, media and private configuration outside Git.
+5. Back up the private state and configuration with writers stopped. Test restores separately. Before removing or reassigning a NAS account, stop its recovery socket and service, revoke its keys and remembered devices, remove the mapping in both broker and app configuration, and restart both services. Never reuse an application ID.
+
+## Releases
+
+Keep a dedicated Ed25519 signing key on the release machine. Distribute its public key independently. From a clean checkout after testing, substitute your app slug, tag and key path.
+
+~~~sh
+python deploy/house_apps/package_release.py v0.1.0-preview.1 --app peanut-gallery --key ~/.ssh/peanut-gallery-release
+gh release create v0.1.0-preview.1 dist/v0.1.0-preview.1/app.json dist/v0.1.0-preview.1/app.json.sig --target "$(git rev-parse HEAD)" --prerelease --notes-file notes.md
+~~~
+
+Keep published tags and assets immutable. Stable tracks vX.Y.Z. Preview includes vX.Y.Z-preview.N. Manual waits for installation approval. Automatic checks occur about every 15 minutes. The host verifies the app-specific signature, version and file allowlist. It tests the candidate without production mounts, waits for idle, gates traffic and restores the previous image on failed health checks. Retain both images. Rollback selects Manual and cannot undo schema changes. Host services, dependencies, build inputs and storage migrations require separate administrator review. The first release has no prior image to restore.

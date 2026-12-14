@@ -1,0 +1,16 @@
+[Unit]
+Description=@TITLE@ passkeys and device sessions
+
+[Service]
+ExecStart=/usr/bin/setpriv --reuid=@AUTH_UID@ --regid=@AUTH_UID@ --clear-groups --no-new-privs /usr/bin/python3 -I -B /etc/@APP@/auth.py
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+BindPaths=@STATE@:/run/@APP@-auth-state
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077

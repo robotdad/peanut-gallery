@@ -1,0 +1,148 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Welcome back · @TITLE@</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#223a32,#101313 68%);min-height:100svh;display:grid;place-items:center;color:#efeadb;font:16px/1.5 system-ui}main{width:min(390px,88vw);padding:36px 0}small{color:#a5d7c2;letter-spacing:.18em}h1{font:36px Georgia;margin:15px 0}p,span{color:#c8c7bd}input,button{display:block;width:100%;border-radius:7px;padding:13px;font:inherit;margin:6px 0 16px;color:inherit;background:#111b19;border:1px solid #676653}input:focus,button:focus-visible{outline:2px solid #a5d7c2}input[type=checkbox]{display:inline;width:auto;accent-color:#edc485;margin-right:8px}button{background:#edc485;color:#221914;cursor:pointer;font-weight:600}button:disabled{opacity:.6}button.alt{background:transparent;color:#f2ddb0}button.text{color:#a5d7c2;background:none;border:0;text-align:left;font-weight:400;padding:4px 0;margin-bottom:6px}svg{display:block;margin-bottom:16px;color:#d9ad6f}#status{color:#efc99d}#keys p{border-top:1px solid #49534d;padding-top:14px}#keys button{width:auto;font-size:14px}label,span{font-size:15px}code{color:#edc485}[hidden]{display:none!important}
+</style>
+<main><svg width="55" viewBox="0 0 48 48" fill="none" stroke="currentColor"><path d="M4 19h40M6 20a18 18 0 0036 0M10 19l14 24 14-24M10 37L24 9l14 28zM24 3v42M18 9h12"/><circle cx="24" cy="22" r="14"/></svg>
+<small>@TITLE@</small>
+<h1>Welcome back</h1>
+<form id="login" hidden method="post">
+<label><input type="checkbox" id="remember">Remember this device for 30 days</label>
+<button type="button" id="passkey">Sign in with a passkey</button>
+<label>Username<input name="account" autocomplete="username webauthn" maxlength="48" autocapitalize="none" spellcheck="false" required></label>
+<label id="password">Password<input name="password" autocomplete="current-password" type="password" maxlength="256" required></label>
+<label hidden id="code">Access code<input name="code" autocomplete="one-time-code" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
+<button id="submit" class="alt">Sign in</button>
+<span id="hint">Use your existing NAS account.</span>
+<button id="fallback" class="text" type="button">Use a personal-folder code</button>
+</form>
+<section id="settings" hidden>
+<p id="identity"></p>
+<button id="verify" hidden>Verify to manage passkeys</button>
+<button id="enroll">Add a passkey</button>
+<button id="open" class="alt">Open @TITLE@</button>
+<div id="keys"></div>
+<button id="forget" class="text">Forget all remembered devices</button>
+<button id="logout" class="text">Sign out</button>
+</section>
+<p role="status" aria-live="polite" id="status">Checking this device…</p></main>
+<script>
+const $=id=>document.getElementById(id), form=$('login'), fields=form.elements
+const params=new URLSearchParams(location.search)
+const updates=params.get('next')==='updates'
+const studio=()=>location.replace(updates?'/admin/updates':'/')
+const supported=window.PublicKeyCredential?.parseCreationOptionsFromJSON&&PublicKeyCredential.parseRequestOptionsFromJSON
+let mode='password',busy=false
+async function api(action,data={}){
+ const r=await fetch('/auth/'+action,{method:'POST',headers:{'X-House':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(r.status===429)throw Error('Please wait a minute and try again.')
+ if(r.status===401&&action==='status')throw Error('Your browser did not return a valid session. Allow cookies for this site, then sign in again.')
+ if(!r.ok)throw Error(action==='password'?'Sign-in failed. Check your username and password or use a personal-folder code.':action==='code'?'Invalid or expired code. Request a new one.':'This action could not be completed. Refresh the page and try again.')
+ return r.json()
+}
+async function run(fn){
+ if(busy)return
+ busy=true
+ const buttons=document.querySelectorAll('button')
+ buttons.forEach(x=>x.disabled=true)
+ $('status').textContent=''
+ try{await fn()}catch(e){
+  $('status').textContent=e.name==='NotAllowedError'?'Passkey request cancelled or unavailable.':e.message
+ }finally{busy=false;buttons.forEach(x=>x.disabled=false)}
+}
+function showLogin(){
+ $('settings').hidden=true
+ form.hidden=false
+ $('passkey').hidden=!supported
+ document.querySelector('h1').textContent=updates?'Sign in for updates':'Welcome back'
+}
+function choose(next){
+ mode=next
+ $('password').hidden=fields.password.disabled=mode!=='password'
+ $('code').hidden=fields.code.disabled=mode!=='code'
+ fields.code.required=mode==='code'
+ fields.account.readOnly=mode==='code'
+ fields.password.value=fields.code.value=''
+ $('submit').textContent=mode==='request'?'Send code':'Sign in'
+ $('fallback').textContent=mode==='password'?'Use a personal-folder code':'Use password'
+ $('hint').textContent=mode==='password'?'Use your existing NAS account.':mode==='code'?'Open @TITLE@ / Sign in.txt in your personal folder. The code works once for two minutes.':'Look for the code in your personal folder.'
+}
+async function settings(){
+ const data=await api('status')
+ form.hidden=true
+ $('settings').hidden=false
+ document.querySelector('h1').textContent='Passkeys and devices'
+ $('identity').textContent='Signed in as '+data.user+'. '+(data.fresh?'Use a passkey next time to sign in with your device.':'Sign in again to change passkeys.')
+ $('verify').hidden=!supported||data.fresh
+ $('verify').onclick=()=>{
+  choose('password')
+  fields.account.value=data.user
+  showLogin()
+  fields.password.focus()
+ }
+ $('enroll').hidden=!supported||!data.fresh
+ $('keys').replaceChildren()
+ for(const [id,created] of data.keys){
+  const row=document.createElement('p')
+  row.textContent='Passkey added '+new Date(created*1000).toLocaleString()
+  if(data.fresh){
+   const b=document.createElement('button')
+   b.className='text';b.textContent='Remove passkey'
+   b.onclick=()=>run(async()=>{
+    if(confirm('Remove this passkey and forget remembered devices?')){
+     await api('remove',{id});await settings()
+    }
+   })
+   row.append(b)
+  }
+  $('keys').append(row)
+ }
+}
+$('enroll').onclick=()=>run(async()=>{
+ const publicKey=PublicKeyCredential.parseCreationOptionsFromJSON(await api('register'))
+ const key=await navigator.credentials.create({publicKey})
+ await api('save',{credential:key.toJSON()})
+ await settings()
+ $('status').textContent='Passkey added.'
+})
+$('forget').onclick=()=>run(async()=>{
+ await api('forget')
+ $('status').textContent='Remembered devices cleared. Active sessions can still be used until sign-out or expiry.'
+})
+$('logout').onclick=()=>run(async()=>{await api('logout');location.replace('/login')})
+$('open').onclick=studio
+$('passkey').onclick=()=>run(async()=>{
+ const publicKey=PublicKeyCredential.parseRequestOptionsFromJSON(await api('options'))
+ const credential=await navigator.credentials.get({publicKey})
+ await api('passkey',{credential:credential.toJSON(),remember:$('remember').checked})
+ if(params.has('manage'))await settings()
+ else studio()
+})
+$('fallback').onclick=()=>{choose(mode==='password'?'request':'password');$('status').textContent=''}
+form.onsubmit=e=>{
+ e.preventDefault()
+ run(async()=>{
+  const account=fields.account.value.trim().toLowerCase()
+  if(!/^[a-z0-9][a-z0-9._-]{0,47}$/.test(account))throw Error('Enter your username.')
+  if(mode==='request'){
+   await api('request',{account})
+   choose('code');fields.code.focus();return
+  }
+  const body={account,remember:$('remember').checked,[mode]:fields[mode].value}
+  fields[mode].value=''
+  const result=await api(mode,body)
+  if(!updates&&supported&&(!result.enrolled||params.has('manage')))await settings()
+  else studio()
+ })
+}
+choose('password')
+run(async()=>{
+ try{
+  if(updates&&params.get('switch')==='1')return showLogin()
+  const result=await api('resume')
+  if(!result.user)showLogin()
+  else if(params.has('manage'))await settings()
+  else studio()
+ }catch(e){showLogin();throw e}
+})
+</script></html>

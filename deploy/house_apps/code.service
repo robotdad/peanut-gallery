@@ -1,0 +1,16 @@
+[Unit]
+Description=Deliver a private @TITLE@ sign-in code to %i
+
+[Service]
+User=%i
+Group=nogroup
+ExecStart=/usr/bin/python3 -I -B /etc/@APP@/deliver.py
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths="/home/%i/@TITLE@"
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

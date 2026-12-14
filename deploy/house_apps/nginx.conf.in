@@ -1,0 +1,101 @@
+pid /tmp/@APP@-web-nginx.pid;
+error_log stderr warn;
+worker_processes 1;
+events { worker_connections 256; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path /tmp/@APP@-web-body;
+    proxy_temp_path /tmp/@APP@-web-proxy;
+    fastcgi_temp_path /tmp/@APP@-web-fastcgi;
+    scgi_temp_path /tmp/@APP@-web-scgi;
+    uwsgi_temp_path /tmp/@APP@-web-uwsgi;
+    client_max_body_size 1m;
+    client_body_timeout 15s;
+    client_header_timeout 10s;
+    limit_req_zone $binary_remote_addr zone=signin:1m rate=10r/m;
+    limit_req_zone $binary_remote_addr zone=devices:1m rate=2r/s;
+    limit_req_zone $binary_remote_addr zone=studio:1m rate=40r/s;
+    limit_req_status 429;
+    # Other services on the same host may set cookies that break strict cookie parsers.
+    map $http_cookie $sc_session {
+        default "";
+        "~(?:^|;[ ]*)__Host-@APP@=([A-Za-z0-9_-]{43})(?:;|$)" $1;
+    }
+    map $http_cookie $sc_device {
+        default "";
+        "~(?:^|;[ ]*)__Host-@APP@-device=([A-Za-z0-9_-]{43})(?:;|$)" $1;
+    }
+    map $http_cookie $sc_flow {
+        default "";
+        "~(?:^|;[ ]*)__Host-@APP@-flow=([A-Za-z0-9_-]{43})(?:;|$)" $1;
+    }
+    server {
+        listen @IP@:@PORT@ ssl;
+        server_name @NAME@;
+        if ($http_host != "@NAME@:@PORT@") { return 403; }
+        allow @LAN@;
+        deny all;
+        ssl_certificate /etc/@APP@/site.crt;
+        ssl_certificate_key /etc/@APP@/site.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Referrer-Policy no-referrer always;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection close;
+        proxy_set_header Cookie "__Host-@APP@=$sc_session; __Host-@APP@-device=$sc_device; __Host-@APP@-flow=$sc_flow";
+        proxy_buffering off;
+        proxy_redirect off;
+        proxy_read_timeout 180s;
+        if (-f /etc/@APP@/update/updating) { return 503; }
+        location = /admin/updates {
+            default_type text/html;
+            charset utf-8;
+            alias /etc/@APP@/updates.html;
+        }
+        location = /login {
+            default_type text/html;
+            charset utf-8;
+            alias /etc/@APP@/login.html;
+        }
+        location ~ ^/auth/(password|request|code|options|passkey)$ {
+            limit_req zone=signin burst=8 nodelay;
+            client_max_body_size 64k;
+            client_body_buffer_size 64k;
+            proxy_pass http://unix:/run/@APP@-auth.sock:;
+        }
+        location /auth/ {
+            limit_req zone=devices burst=24 nodelay;
+            client_max_body_size 64k;
+            client_body_buffer_size 64k;
+            proxy_pass http://unix:/run/@APP@-auth.sock:;
+        }
+        location ^~ /_house/ { return 404; }
+        location = /verify {
+            internal;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_set_header Host $http_host;
+            proxy_set_header Cookie "__Host-@APP@=$sc_session";
+            proxy_pass http://unix:/run/@APP@-auth.sock:/verify;
+        }
+        location / {
+            limit_req zone=studio burst=100 nodelay;
+            auth_request /verify;
+            auth_request_set $member $upstream_http_x_house_user;
+            error_page 401 = @signin;
+            proxy_set_header Host $http_host;
+            proxy_set_header Cookie "";
+            proxy_set_header Authorization "";
+            proxy_set_header X-House-User $member;
+            proxy_hide_header Set-Cookie;
+            proxy_pass http://unix:/run/@APP@-web-sockets/app.sock:;
+        }
+        location @signin {
+            if ($request_uri ~ ^/(api/|g/)) { return 401; }
+            return 302 /login;
+        }
+    }
+}

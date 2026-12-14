@@ -1,0 +1,29 @@
+{
+  "app": "peanut-gallery",
+  "title": "Peanut Gallery",
+  "repo": "robotdad/peanut-gallery",
+  "origin": "https://gallery.example.test:8787",
+  "ip": "192.168.50.5",
+  "lan": "192.168.50.0/24",
+  "local": "/srv/peanut-gallery",
+  "auth_uid": 20203,
+  "web_uid": 20202,
+  "app_uid": 20201,
+  "accounts": {
+    "alice": "Alice",
+    "bob": "Bob"
+  },
+  "admins": [
+    "alice"
+  ],
+  "certificate_sha256": "REPLACE_WITH_VERIFIED_UGOS_SHA256",
+  "key": "/private/site.key",
+  "cert": "/private/site.crt",
+  "signer": "/private/release.pub",
+  "libs": "/private/libs",
+  "mounts": {
+    "MOVIES": "/srv/Movies",
+    "TV": "/srv/TV"
+  },
+  "preflight": "import hosted,shutil,pathlib; assert pathlib.Path('public/app.js').is_file() and shutil.which('ffmpeg') and shutil.which('ffprobe')"
+}

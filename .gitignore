@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.env*
+.venv/
+*.db*
+*.gif
+*.mp4
+*.webm
+node_modules/
+*.log
+dist/
+deploy/local/
+*.pem
+*.key

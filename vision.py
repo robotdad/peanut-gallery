@@ -1,0 +1,110 @@
+"""Match a visual description to the current cut entirely on the gallery host."""
+import functools
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+from fastapi import HTTPException
+
+import reels
+
+ROOT = Path(os.getenv("TROOP_VISION", reels.DATA / "vision"))
+VENDOR = reels.HOME / ".venv" / "vision"
+FPS = 20
+lock = threading.Lock()
+
+
+@functools.lru_cache(maxsize=1)
+def models():
+    if VENDOR.is_dir() and str(VENDOR) not in sys.path:
+        sys.path.append(str(VENDOR))
+    import numpy as np
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
+
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 4
+    def load(kind):
+        return ort.InferenceSession(str(ROOT / f"{kind}_model_quantized.onnx"), opts,
+                                    providers=["CPUExecutionProvider"])
+    tokenizer = Tokenizer.from_file(str(ROOT / "tokenizer.json"))
+    tokenizer.enable_truncation(max_length=77)
+    return np, tokenizer, load("text"), load("vision")
+
+
+def shots(np, frames):
+    """Isolated spikes in frame differences mark hard cuts. Ignore sustained motion."""
+    small = frames[:, ::4, ::4].astype(np.float32)
+    delta = np.abs(np.diff(small, axis=0)).mean(axis=(1, 2, 3))
+    points = [0]
+    for i in np.argsort(-delta):
+        near = delta[max(0, i-6):i+7]
+        boundary = int(i)+1
+        if (delta[i] >= max(21, 2.6*np.median(near)) and
+                min(abs(boundary-p) for p in [*points, len(frames)]) >= 4):
+            points.append(boundary)
+        if len(points) == 10:
+            break
+    points = sorted(points) + [len(frames)]
+    return list(zip(points, points[1:]))
+
+
+def locate(path, cut, description, remove):
+    """Return relative shifts, keeping one contiguous reaction and its audio-free timing."""
+    with lock:
+        try:
+            np, tokenizer, text, vision = models()
+        except Exception:
+            raise HTTPException(503, "Local shot recognition isn’t installed on this host.") from None
+        duration = round(cut.end-cut.start, 3)
+        try:
+            raw = subprocess.run(
+                ["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
+                 "-ss", str(cut.start), "-i", str(path), "-t", str(duration), "-an", "-sn",
+                 "-vf", f"fps={FPS},scale=224:224", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+                check=True, timeout=65, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+        except (OSError, subprocess.SubprocessError):
+            raise HTTPException(422, "I couldn’t read that shot from the source. Try again.") from None
+        frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 224, 224, 3)
+        if len(frames) < 8:
+            raise HTTPException(422, "That loop is too short to separate into shots.")
+        ranges = shots(np, frames)
+        if len(ranges) == 1:
+            # Within one moving shot, compare short beats instead of inventing a scene cut.
+            steps = np.linspace(0, len(frames), min(12, max(2, len(frames)//9))+1, dtype=int)
+            ranges = list(zip(steps, steps[1:]))
+        # The subject may also be visible as background in other shots.
+        targets = []
+        for suffix in ("", " in the foreground"):
+            ids = tokenizer.encode("a film still of " + description + suffix).ids
+            targets.append(text.run(None, {"input_ids": np.array([ids], dtype=np.int64)})[0][0])
+        target = np.mean(targets, axis=0)
+        target /= np.linalg.norm(target)
+        samples = [frames[a+int((b-a)*p)] for a,b in ranges for p in (.32, .7)]
+        pixels = np.asarray(samples, np.float32)/255
+        pixels -= [.48145466, .4578275, .40821073]
+        pixels /= [.26862954, .26130258, .27577711]
+        vectors = vision.run(None, {"pixel_values": pixels.transpose(0,3,1,2)})[0]
+        scores = ((vectors @ target)/np.linalg.norm(vectors, axis=1)).reshape(-1,2).mean(axis=1)
+        peak = int(scores.argmax())
+        if scores[peak] < .18 or np.ptp(scores) < (.009 if len(ranges) < 5 else .015):
+            raise HTTPException(422, "I couldn’t isolate that shot. Describe what you want to keep instead.")
+        a,b = ranges[peak]
+        threshold = scores[peak] - min(.025, np.ptp(scores)*.45)
+        for i in range(peak-1, -1, -1):
+            if scores[i] < threshold:
+                break
+            a = ranges[i][0]
+        for i in range(peak+1, len(ranges)):
+            if scores[i] < threshold:
+                break
+            b = ranges[i][1]
+        start = float(a)/FPS
+        end = duration if b == len(frames) else float(b)/FPS
+        if remove:
+            start,end = (0, start) if start >= duration-end else (end, duration)
+        if end-start < .15:
+            raise HTTPException(422, "That’s most of this clip. What should the loop focus on?")
+        return start, round(end-duration, 3)

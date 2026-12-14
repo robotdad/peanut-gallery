@@ -1,0 +1,13 @@
+[Unit]
+Description=Check and apply signed @TITLE@ studio releases
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /etc/@APP@/update/companion.py /etc/@APP@/update
+TimeoutStartSec=25min
+UMask=0027
+PrivateTmp=true
+ProtectHome=true
+Environment=DOCKER_BUILDKIT=0

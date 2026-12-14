@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peanut Gallery · Family GIFs</title>
+<link rel="icon" href="/brand">
+<script src="/appearance.js"></script>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/ideas.js"></script>
+<script defer src="/versions.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="logo" href="/"><img src="/mark.svg" alt=""><span>Peanut Gallery</span></a>
+  <label class="search"><span data-icon="search"></span><input id="search" placeholder="Find a GIF or describe a new one…" aria-label="Search GIFs or describe an idea" type="search" enterkeyhint="search" maxlength="600"><kbd>/</kbd></label>
+  <button id="make" class="primary" disabled><span data-icon="chat"></span>Make a GIF</button>
+  <button id="account" aria-label="Account" hidden></button>
+</div></header>
+<main class="wrap">
+  <div class="toolbar">
+    <nav aria-label="Collections">
+      <button data-tab="all" aria-pressed="true"><span data-icon="grid"></span>All GIFs</button>
+      <button data-tab="mine"><span data-icon="user"></span>Mine</button>
+      <button data-tab="family" hidden><span data-icon="family"></span>Family</button>
+      <button data-tab="favorites"><span data-icon="heart"></span>Favorites</button>
+      <button data-tab="hidden" hidden>Hidden</button>
+      <button id="random" hidden><span data-icon="dice"></span>Surprise me</button>
+    </nav>
+    <div class="tools">
+      <button id="motion"></button>
+      <label class="sort"><span data-icon="sort"></span><select aria-label="Sort GIFs" id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">A – Z</option></select><span data-icon="down"></span></label>
+      <label class="appearance" title="Appearance">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+        <select id="theme" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+    </div>
+  </div>
+  <aside id="shelf" hidden><div><strong id="shelfTitle"></strong><p id="shelfText"></p></div><button id="review" class="secondary"></button></aside>
+  <section id="grid" aria-label="GIFs"></section>
+  <footer>Unsolicited commentary, on repeat. <span>Made with Outtake</span></footer>
+</main>
+<dialog id="modal" aria-labelledby="heading">
+  <button class="close icon" aria-label="Close" data-icon="close"></button>
+  <div id="inside"></div>
+  <p id="error" role="alert" hidden></p>
+</dialog>
+<div id="notice" role="status" hidden></div>
+</body>
+</html>

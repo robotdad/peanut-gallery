@@ -1,0 +1,24 @@
+# Merge with the authenticated host's service definition, never a workstation launcher.
+services:
+  peanut-gallery:
+    environment:
+      TROOP_NAS: /data
+      TROOP_DATA: /var/lib/peanut-gallery
+    volumes:
+      - type: bind
+        source: ${PG_MOVIES_DIR:?Set PG_MOVIES_DIR to the host movie directory}
+        target: /data/Movies
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PG_TV_DIR:?Set PG_TV_DIR to the host TV directory}
+        target: /data/TV
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PG_STATE_DIR:?Set PG_STATE_DIR to a separate writable directory}
+        target: /var/lib/peanut-gallery
+        bind:
+          create_host_path: false

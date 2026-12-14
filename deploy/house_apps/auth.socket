@@ -1,0 +1,11 @@
+[Unit]
+Description=@TITLE@ sign-in API
+
+[Socket]
+ListenStream=/run/@APP@-auth.sock
+ExecStartPost=/usr/bin/chown @WEB_UID@:@WEB_UID@ /run/@APP@-auth.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
