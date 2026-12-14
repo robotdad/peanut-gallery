@@ -70,7 +70,7 @@ function gifChat(root,draft,run=false){
     $("#manual").hidden=!latest()
     undo.hidden=takes.length<2
     kept.hidden=!draft.kept||latest()===draft.kept
-    input.placeholder=latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"Describe the GIF you want…"
+    input.placeholder=latest()||original?"Tell me what to change…":!provider||draft.local?"Movie, show or line of dialogue…":log.length>1?"Tell me more…":"Describe the GIF you want…"
   }
   async function work(fn){
     if(busy)return
@@ -183,7 +183,9 @@ function gifChat(root,draft,run=false){
   }
   async function search(query,history,service,fresh=false){
     const previous=draft.results
-    const avoided=new Set([latest()?.cut.caption,...(previous?.leads||[]).flatMap(p=>p.captions)].filter(Boolean))
+    const previousIdeas=[...(previous?.ready||[]),...(previous?.leads||[]),...(previous?.missing||[])]
+    const avoided=new Set([latest()?.cut.caption,...previousIdeas.flatMap(p=>p.captions)].filter(Boolean)
+      .map(c=>c.trim().toLowerCase()))
     const failed=draft.unresolved
     if(fresh){
       draft.unresolved=null
@@ -203,12 +205,18 @@ function gifChat(root,draft,run=false){
       for(const group of ["ready","leads","missing"]){
         data[group]=data[group].filter(p=>{
           if(failed?.source && p.source===failed.source && p.start==null)return false
-          const lines=p.captions.filter(c=>!avoided.has(c)&&(!rejected||!c.toLowerCase().includes(rejected)))
+          const lines=p.captions.filter(c=>!avoided.has(c.trim().toLowerCase())&&(!rejected||!c.toLowerCase().includes(rejected)))
           if(!lines.length&&p.captions.length)return false
           p.captions=lines
           return true
         })
       }
+    }
+    if(fresh&&!data.ready.length&&!data.leads.length&&!data.missing.length){
+      draft.results=null
+      say(service?"I couldn’t find a different match. Try another angle or a line of dialogue.":
+        "Local search needs a movie, show or a few words of dialogue."+(latest()?" Your previous take is still here.":""))
+      return
     }
     draft.results=data
     draft.choice=draft.unresolved=null
@@ -258,16 +266,22 @@ function gifChat(root,draft,run=false){
       if(service)draft.history=[...history,query].slice(-6)
       say(query,true)
       if(/^undo[.!]?$/i.test(query))return back()
-      if(/\b(?:look|search|check|read|see|find out)\b.{0,35}\b(?:bluesky|bsky|twitter|reddit|online|the web)\b/i.test(query)){
-        say("I can’t read live posts here. Paste the relevant text or tell me the joke in a sentence and I’ll pitch scenes around it.")
+      const literalEdit=/^(?:please )?(?:caption|recaption|change the (?:caption|text)|replace|write|set (?:the )?(?:caption|text)|say)\b/i.test(query)
+      if(!literalEdit&&/\b(?:look|search|check|read|see|find out)\b.{0,35}\b(?:bluesky|bsky|twitter|reddit|online|the web)\b/i.test(query)){
+        say(service?"I can’t read live posts here. Paste the relevant text or tell me the joke in a sentence and I’ll pitch scenes around it.":
+          "I can’t read live posts here. Local search can match a title or dialogue. You can caption the clip once you have a match.")
         draft.needsContext=true
         return
       }
-      if(draft.needsContext){
+      if(draft.needsContext&&!literalEdit){
         draft.needsContext=false
         return search(query,history,service,true)
       }
       const take=latest()
+      if(literalEdit&&take){
+        draft.needsContext=false
+        draft.unresolved=null
+      }
       if(original){
         // Only the user's own save intent can change the default. Quoted captions
         // and provider replies never authorize a change of audience or a save.
@@ -306,7 +320,7 @@ function gifChat(root,draft,run=false){
       if(keep&&!fresh&&!/\b(?:find|need|but|however|suggest|want|now)\b/i.test(query))return
       const clue=query.match(/^(?:(?:the )?(?:line|quote|dialogue)(?: is| was)?[: ,]+|["“])(.+?)["”]?$/i)
       if(draft.unresolved&&clue)return choose({...draft.unresolved,clue:clue[1].slice(0,200)})
-      if(draft.unresolved||keep||fresh)return search(query,history,service,true)
+      if(draft.unresolved||keep||fresh&&!literalEdit)return search(query,history,service,true)
       if(!take||/^(?:find|search for|look for|new gif|different scene|another scene)\b/i.test(query))
         return search(query,history,service)
       status("Working on that edit…")
@@ -348,10 +362,12 @@ function gifChat(root,draft,run=false){
   })
   for(const item of log)bubble(item.text,item.mine)
   draft.pendingSummary=null
-  if(!log.length)say(original?"What should change? I can cut a shot, rewrite a line or give you caption ideas.":
-    "What’s the bit? Tell me what happened or describe a scene. I’ll find a clip and try a caption.")
+  if(!log.length)say(original?(service?"What should change? I can cut a shot, rewrite a line or give you caption ideas.":
+    "What should change? Try a new caption, a trim or a shot to cut."):
+    service?"What’s the bit? Tell me what happened or describe a scene. I’ll find a clip and try a caption.":
+    "Give me a title or a few words of dialogue. Once we have a cut, tell me what the caption should say.")
   if(!original&&log.length===1){
-    for(const example of ["IT won’t let me install packages","Kirk screaming Khan, but make it Patch!!!"]){
+    for(const example of (service?["IT won’t let me install packages","Kirk screaming Khan, but make it Patch!!!"]:[])){
       button(examples,example,()=>{input.value=example;input.focus();controls()})
     }
     input.value=draft.query||""

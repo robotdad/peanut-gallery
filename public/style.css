@@ -176,8 +176,8 @@ input[type=checkbox]{accent-color:var(--blue);width:18px;height:18px;flex:none;m
 #currentTake{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:4px}
 #currentTake .preview{min-height:0}
 #currentTake .preview img{display:block;max-height:min(31dvh,300px);width:100%;object-fit:contain}
-.take{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.take small{flex:1}
+.take{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.take small{flex:1 1 100px;overflow-wrap:anywhere}
 .take button{min-height:40px;padding:6px;font-size:13px}
 #editProgress{color:var(--accent,var(--blue));font-weight:600;padding:12px 0}
 #manual{color:var(--quiet)}

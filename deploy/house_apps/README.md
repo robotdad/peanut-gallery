@@ -28,3 +28,14 @@ gh release create v0.1.0-preview.1 dist/v0.1.0-preview.1/app.json dist/v0.1.0-pr
 ~~~
 
 Keep published tags and assets immutable. Stable tracks vX.Y.Z. Preview includes vX.Y.Z-preview.N. Manual waits for installation approval. Automatic checks occur about every 15 minutes. The host verifies the app-specific signature, version and file allowlist. It tests the candidate without production mounts, waits for idle, gates traffic and restores the previous image on failed health checks. Retain both images. Rollback selects Manual and cannot undo schema changes. Host services, dependencies, build inputs and storage migrations require separate administrator review. The first release has no prior image to restore.
+
+
+## Checking the deployment
+
+Use the installed check script with synthetic accounts to verify the broker, device rotation, channel selection and rollback without touching live data. From /etc/APP run the following as root. It loads the protected companion first and drops privileges before testing. Choose a valid dedicated unprivileged UID and GID if 65534 is not available.
+
+~~~sh
+python3 -I -B -c 'import runpy,os; test=runpy.run_path("check.py"); os.setgroups([]); os.setgid(65534); os.setuid(65534); test["verify"]()'
+~~~
+
+Check the HTTPS root redirects anonymous visitors to /login. The gallery and update APIs should reject unsigned requests. Verify member sign-in, administrator controls, private save and family sharing with test accounts in a separate instance. Never put a real recovery code or password in a log.
