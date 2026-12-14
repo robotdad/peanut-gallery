@@ -1,0 +1,23 @@
+# Host-managed, outside the web update path. No ports or media mounts.
+services:
+  editor:
+    image: ${EDITOR_IMAGE:?Pin the verified Peanut Gallery image ID}
+    user: "${EDITOR_UID:?Dedicated unprivileged UID}:${WEB_UID:?Socket group}"
+    entrypoint: ["python", "-B", "-c", "import ideas; ideas.serve()"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    mem_limit: 768m
+    cpus: 1
+    stop_grace_period: 90s
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    environment:
+      CODEX_HOME: /editor-home
+      HOME: /tmp
+    volumes:
+      - {type: bind, source: "${LOCAL:?Private host directory}/codex", target: /usr/local/bin/codex, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${LOCAL}/editor-home", target: /editor-home, bind: {create_host_path: false}}
+      - {type: bind, source: "${LOCAL}/sockets/editor", target: /run/app/editor, bind: {create_host_path: false}}

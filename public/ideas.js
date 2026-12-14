@@ -3,17 +3,17 @@
 function ideaHint(){
   const service={codex:"ChatGPT via Codex","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[state.ideas]
   return service?"Chat with "+service+". Footage stays local.":
-    "Local search looks for titles and lines of dialogue. Caption suggestions need a connected model."
+    "Chat is offline. You can still search the library."
 }
 function ideaButton(){
-  return icon("chat")+"Start a GIF chat"
+  return state.ideas?icon("chat")+"Start a GIF chat":"Search the library"
 }
 function offerIdea(grid,query){
   grid.innerHTML='<div class="empty offer"><h3>No GIF here yet. Let’s make one.</h3>'+
-    '<p>Try this as a scene, a quote or a joke. No movie title needed.</p>'+
+    (state.ideas?'<p>Try this as a scene, a quote or a joke. No movie title needed.</p>':'')+
     '<button id="startIdea" class="primary">'+ideaButton()+'</button>'+
     '<button id="clearIdea">Clear search</button><small>'+ideaHint()+'</small></div>'
-  act($("#startIdea"),()=>maker("Idea",{query},true))
+  act($("#startIdea"),()=>maker(state.ideas?"Idea":"Library",{query},true))
   act($("#clearIdea"),()=>{$("#search").value="";draw();$("#search").focus()})
 }
 function showChoice(root,pick,mode){

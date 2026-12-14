@@ -223,7 +223,7 @@ def source_id(uid, video):
     return next(item["id"] for item in found if Path(item["path"]) == video.path)
 
 
-def arrange(uid, query, brief, index):
+def arrange(uid, brief, index):
     """Keep grounded cuts, possible scenes and missing sources distinguishable."""
     ready, leads, missing, used = [], [], [], set()
 
@@ -249,38 +249,26 @@ def arrange(uid, query, brief, index):
         else:
             leads.append(card)
 
-    # A remembered line can be more reliable than a model's guess at the film.
-    quoted = re.findall(r'["“]([^"”]{3,160})["”]', query)
-    literal = Pitch(title="", scene="Dialogue match", captions=[""])
-    if brief and brief.specific:
-        literal = brief.pitches[0]
-    for v, hit in dialogue(index.videos, [query]+quoted[:1], used, 3):
-        add(literal, v, hit)
-    if brief:
-        for pitch in brief.pitches:
-            choices = candidates(index, pitch)
-            match = dialogue(choices, pitch.quotes, used, 1)
+    for pitch in brief.pitches:
+        choices = candidates(index, pitch) if pitch.title else index.videos
+        match = dialogue(choices, pitch.quotes, used, 1)
+        if match:
+            add(pitch, *match[0])
+        elif pitch.title and len(choices) == 1:
+            add(pitch, choices[0])
+        elif brief.specific:
+            add(pitch)
+            if pitch.title and choices:
+                missing[-1]["ambiguous"] = True
+    if not brief.specific:
+        for reaction in brief.reactions:
+            match = dialogue(index.videos, reaction.quotes, used, 1)
             if match:
-                add(pitch, *match[0])
-            elif len(choices) == 1:
-                add(pitch, choices[0])
-            elif brief.specific:
-                add(pitch)
-                if choices:
-                    missing[-1]["ambiguous"] = True
-        if not brief.specific:
-            for reaction in brief.reactions:
-                match = dialogue(index.videos, reaction.quotes, used, 1)
-                if match:
-                    add(reaction, *match[0])
-                if len(ready) >= 5:
-                    break
-        if not ready and not leads and not missing:
-            for pitch in brief.pitches[:3]:
-                add(pitch)
-    if not ready and not leads:
-        local = Pitch(title=query[:120], scene="Title match", captions=[""])
-        for v in candidates(index, local)[:4]:
-            add(local, v)
+                add(reaction, *match[0])
+            if len(ready) >= 5:
+                break
+    if not ready and not leads and not missing:
+        for pitch in brief.pitches[:3]:
+            add(pitch)
     return dict(ready=ready[:5], leads=leads[:4], missing=missing,
                 indexed=sum(bool(v.lines) for v in index.videos), partial=index.partial)

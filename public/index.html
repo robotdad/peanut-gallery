@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Peanut Gallery · Family GIFs</title>
 <link rel="icon" href="/brand">
 <script src="/appearance.js"></script>
@@ -40,6 +40,13 @@
   <aside id="shelf" hidden><div><strong id="shelfTitle"></strong><p id="shelfText"></p></div><button id="review" class="secondary"></button></aside>
   <section id="grid" aria-label="GIFs"></section>
   <footer>Unsolicited commentary, on repeat. <span>Made with Outtake</span></footer>
+</main>
+<main id="studio" hidden aria-labelledby="studioTitle">
+  <div class="studioBar">
+    <button id="galleryBack">← Gallery</button>
+    <h1 id="studioTitle"></h1>
+    <button id="expand" aria-pressed="false">Expand</button>
+  </div>
 </main>
 <dialog id="modal" aria-labelledby="heading">
   <button class="close icon" aria-label="Close" data-icon="close"></button>

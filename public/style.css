@@ -78,7 +78,6 @@ footer img{width:32px}footer span{margin-left:auto;font-weight:400}
 .offer small{display:block;margin:14px auto 0}
 .offer button,.pitchActions button,#examples button,.pitchChoice{min-height:44px}
 .offer button{margin:3px}
-dialog.ideas{width:min(630px,96vw)}
 .ideas .stack,.pitch,.pitchHead>div,#source,#pitches{min-width:0;overflow-wrap:anywhere}
 .ideas textarea{resize:vertical}
 .pitchActions,#examples{display:flex;gap:8px;flex-wrap:wrap}
@@ -107,20 +106,20 @@ dialog.ideas{width:min(630px,96vw)}
 dialog{position:fixed;background:var(--bg);border:none;padding:30px;border-radius:25px;color:var(--ink);width:min(480px,95vw);max-height:92dvh;box-shadow:0 20px 80px #100f2444;overscroll-behavior:contain}
 dialog::backdrop{background:#17142b92;backdrop-filter:blur(4px)}
 body:has(dialog[open]){overflow:hidden}
-dialog.wide{width:min(925px,96vw)}
+
 .close{position:absolute;right:17px;top:17px;background:#ebe9ed}
 h2{font-size:30px;margin:0 33px 18px 0;overflow-wrap:anywhere}
 h3{font-size:21px}
-dialog p,.hint,small{color:var(--quiet);font-size:14px;overflow-wrap:anywhere}
+:is(dialog,#studio) p,.hint,small{color:var(--quiet);font-size:14px;overflow-wrap:anywhere}
 .stack{display:grid;gap:15px;min-width:0;align-content:start}
 .line{gap:10px;flex-wrap:wrap}
 .line>*{flex:1}
-dialog input:not([type=checkbox]),dialog select,dialog textarea{padding:10px 12px;background:white;border:1px solid #cccbd4;border-radius:11px;width:100%;font-size:16px;font-weight:400;display:block;margin-top:5px}
-dialog label,summary{font-size:14px;font-weight:650}
+:is(dialog,#studio) input:not([type=checkbox]),:is(dialog,#studio) select,:is(dialog,#studio) textarea{padding:10px 12px;background:white;border:1px solid #cccbd4;border-radius:11px;width:100%;font-size:16px;font-weight:400;display:block;margin-top:5px}
+:is(dialog,#studio) label,summary{font-size:14px;font-weight:650}
 textarea{resize:vertical}
 #lines fieldset{margin:0;min-width:0;padding:10px;border-radius:12px;border:1px solid var(--border)}
 #lines .icon{flex:0 0 32px;align-self:end}
-dialog .primary{border-radius:13px}
+:is(dialog,#studio) .primary{border-radius:13px}
 .check{display:flex;align-items:center;gap:9px;cursor:pointer}
 input[type=checkbox]{accent-color:var(--blue);width:18px;height:18px;flex:none;margin:0}
 .secondary{background:var(--tint);color:#4d3bd6}
@@ -159,9 +158,19 @@ input[type=checkbox]{accent-color:var(--blue);width:18px;height:18px;flex:none;m
 .results button{justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere;background:white;border:1px solid #e7e6ec}
 .results button:hover{background:var(--tint)}
 .editor{display:grid;grid-template-columns:1.18fr 1fr;gap:26px}
-.conversation{width:min(670px,96vw);max-height:min(900px,96dvh);padding:24px}
-.conversation[open],.conversation #inside,.conversation #inside>.stack,.conversation #source{display:flex;flex-direction:column;min-height:0}
-.conversation h2{margin-bottom:12px}
+body.making>header,body.making>main.wrap{display:none}
+#studio{width:min(1280px,100%);padding:12px clamp(12px,3vw,46px) max(12px,env(safe-area-inset-bottom));margin:auto}
+#studio.expanded{width:100%;padding-inline:16px}
+.studioBar{display:grid;align-items:center;grid-template-columns:1fr auto 1fr;border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:16px}
+.studioBar h1{font-size:clamp(18px,2.1vw,29px);letter-spacing:-.03em}
+.studioBar button{min-height:44px;color:var(--accent,var(--blue))}
+#galleryBack{justify-self:start}
+#expand{justify-self:end;background:var(--tint)}
+#studio.library:not(.expanded) #inside,.conversation:not(.expanded) #source:not(:has(#currentTake:not([hidden]))){width:min(100%,800px);margin-inline:auto}
+#studio .tabs{max-width:800px;margin-inline:auto;width:100%}
+#studio.conversation{height:100dvh}
+.conversation,.conversation #inside,.conversation #inside>.stack,.conversation #source{display:flex;flex-direction:column;min-height:0}
+.conversation .studioBar{flex:none}
 .conversation .tabs{flex:none}
 .conversation #source{gap:0;overflow-wrap:anywhere}
 .chatFeed{min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 2px 0}
@@ -191,14 +200,11 @@ input[type=checkbox]{accent-color:var(--blue);width:18px;height:18px;flex:none;m
 .composer{flex:none;padding-top:9px}
 .writeMessage{display:flex;align-items:center;gap:7px;padding:6px;background:var(--surface,white);border:1px solid var(--border);border-radius:18px}
 .writeMessage:focus-within{border-color:var(--accent,var(--blue));box-shadow:0 0 0 2px var(--tint)}
-.conversation .writeMessage textarea{resize:none;line-height:1.35;min-width:0;font-size:16px;border:0;margin:0;padding:5px 8px;outline:0;background:transparent}
+#studio.conversation .writeMessage textarea{resize:none;line-height:1.35;min-width:0;font-size:16px;border:0;margin:0;padding:5px 8px;outline:0;background:transparent}
 .writeMessage .primary{width:44px;height:44px;flex:none;padding:0}
-.composer small,#localIdea{font-size:12px}
-#localIdea{color:var(--accent,var(--blue));padding:6px 4px}
+.composer small{font-size:12px}
+
 @media(max-width:600px),(max-height:580px){
- dialog.conversation{padding:14px;width:100%;max-width:100%;max-height:100dvh;border-radius:18px}
- .conversation .close{top:7px;right:9px}
- .conversation h2{font-size:23px}
  .conversation #inside>.stack{gap:6px}
  .conversation .tabs button{padding:8px 2px}
  .chatLine{font-size:15px;padding:8px 11px}
@@ -209,7 +215,7 @@ input[type=checkbox]{accent-color:var(--blue);width:18px;height:18px;flex:none;m
  #currentTake .preview img{max-height:26dvh}
 }
 @media(max-height:480px) and (orientation:landscape){
- .conversation .tabs{position:absolute;top:8px;right:60px;min-width:265px}
+ .conversation .tabs button{padding:6px 0}
  .conversation .writeMessage textarea{height:36px}
  .conversation .composer{padding-top:5px}
  .conversation .composer small{font-size:10px}
@@ -289,7 +295,7 @@ button.bubble{display:block;text-align:left}
  .bar:has(.personal) .search{flex:1 0 70%;min-width:0}
 }
 @media(orientation:landscape) and (max-height:500px) and (min-width:480px){
- dialog.wide{padding:14px 18px}
+
  .editor{grid-template-columns:minmax(0,1fr)}
  .editor>.stack:first-child{grid-template-columns:1fr minmax(255px,46%);gap:8px 14px}
  .editor>.stack:first-child>p{grid-column:1 / -1}
@@ -321,8 +327,8 @@ button.bubble{display:block;text-align:left}
  --quiet:#c1bfd1;--tint:#322d53;--surface:#22212e;--soft:#2b2a39;--accent:#c2baff
 }
 [data-theme=dark] header,[data-theme=dark] kbd,[data-theme=dark] .tabs .active,
-[data-theme=dark] .results button,[data-theme=dark] .bubble,[data-theme=dark] dialog input:not([type=checkbox]),
-[data-theme=dark] dialog textarea,[data-theme=dark] dialog select{background:var(--surface);border-color:var(--border)}
+[data-theme=dark] .results button,[data-theme=dark] .bubble,[data-theme=dark] :is(dialog,#studio) input:not([type=checkbox]),
+[data-theme=dark] :is(dialog,#studio) textarea,[data-theme=dark] :is(dialog,#studio) select{background:var(--surface);border-color:var(--border)}
 [data-theme=dark] .search,[data-theme=dark] .close,[data-theme=dark] .tabs,[data-theme=dark] .preview,
 [data-theme=dark] .big,[data-theme=dark] .cover{background:var(--soft);border-color:var(--border)}
 [data-theme=dark] input::placeholder,[data-theme=dark] textarea::placeholder,[data-theme=dark] .meta .icon:not(.send){color:var(--quiet)}
@@ -334,3 +340,27 @@ button.bubble{display:block;text-align:left}
 [data-theme=dark] nav button[aria-pressed=false]:hover,[data-theme=dark] #motion:hover,
 [data-theme=dark] dialog button:not([class]):hover{background:var(--soft)}
 [data-theme=dark] dialog::backdrop{background:#060512ba}
+
+@media(min-width:960px) and (min-height:560px){
+ .conversation #source:has(#currentTake:not([hidden])){position:relative;padding-left:57%;min-height:0;flex:1}
+ .conversation:has(#currentTake:not([hidden])) :is(#inside,#inside>.stack){flex:1}
+ .conversation #currentTake{position:absolute;left:0;top:0;width:54%;max-height:100%;overflow:auto}
+ #currentTake .preview img{max-height:calc(100dvh - 260px)}
+ .conversation.expanded #source:has(#currentTake:not([hidden])){padding-left:61%}
+ .conversation.expanded #currentTake{width:59%}
+}
+@media(max-width:959px),(max-height:559px){
+ #expand{display:none}
+ #studio,#studio.expanded{padding:4px 12px max(6px,env(safe-area-inset-bottom))}
+ .studioBar{display:flex;gap:14px;margin-bottom:6px;padding-bottom:3px}
+ .studioBar button{padding:6px 4px}
+ .studioBar h1{font-size:20px}
+ #currentTake .preview img{max-height:38dvh}
+}
+@media(max-height:480px){
+ .conversation .studioBar{margin-bottom:2px;padding:0}
+ .conversation .studioBar button{min-height:36px}
+ .conversation #inside>.stack{gap:3px}
+ #currentTake .preview img{max-height:30dvh}
+ .conversation .composer small{display:none}
+}

@@ -562,45 +562,35 @@ def remix(key: str, user: User):
 
 
 def idea_provider(user):
+    if HOSTED and ideas.WORKER.is_socket():
+        return "codex"
     if WORKSTATION and CODEX_IDEAS and user is OPERATOR and shutil.which("codex.exe"):
         return "codex"
     config = reels.provider(user)
     return config and config[0]
 
 
-class Idea(Model):
-    query: str = Field(min_length=1, max_length=600)
-    history: list[Annotated[str, Field(max_length=600)]] = Field(default_factory=list, max_length=6)
-    provider: Literal["codex", "openai-chatgpt", "gemini"] | None = None
-
-
 pitch_lock = threading.Lock()
 
 
-def complete(user, provider, *args):
+def complete(user, provider, context):
+    if not provider:
+        raise HTTPException(503, "GIF chat isn’t connected. Check the host sign-in or use Library.")
     if provider != idea_provider(user):
-        raise HTTPException(403, "That service isn't enabled here. Refresh or search locally.")
-    if not pitch_lock.acquire(blocking=False):
+        raise HTTPException(403, "The chat service has changed. Refresh the gallery.")
+    if not pitch_lock.acquire(timeout=10):
         raise HTTPException(429, "Another idea is cooking. Try again shortly.")
     try:
         if provider == "codex":
-            return ideas.codex_brief(*args)
-        return asyncio.run(asyncio.wait_for(ideas.brainstorm(reels.provider(user), *args), timeout=75))
+            if HOSTED:
+                return ideas.worker_request(context, versions.Change)
+            return ideas.codex_brief(context, versions.PROMPT, versions.Change)
+        return asyncio.run(asyncio.wait_for(ideas.brainstorm(
+            reels.provider(user), context, versions.PROMPT, versions.Change), timeout=75))
     except Exception:
-        # Never echo provider diagnostics or retry with a different account.
-        return None
+        raise HTTPException(503, "GIF chat couldn’t finish. Retry or check the host sign-in.") from None
     finally:
         pitch_lock.release()
-
-
-@app.post("/api/ideas")
-def pitch(data: Idea, user: User):
-    prompt = dict(earlier_messages=data.history, instruction=data.query) if data.history else data.query
-    brief = complete(user, data.provider, prompt) if data.provider else None
-    notice = ""
-    if data.provider and not brief:
-        notice = "Couldn't get caption ideas. Showing local matches only. Retry or check the host sign-in."
-    return dict(notice=notice, **scenes.arrange(user["uid"], data.query, brief, scenes.library()))
 
 
 class Selection(Model):
@@ -608,31 +598,38 @@ class Selection(Model):
     source: str = Field(pattern=r"^source_[a-f0-9]{64}$")
 
 
-class Revision(Idea):
-    cut: versions.Cut
+class Turn(Model):
+    query: str = Field(min_length=1, max_length=600)
+    history: list[Annotated[str, Field(max_length=620)]] = Field(default_factory=list, max_length=10)
+    scenes: list[Annotated[str, Field(max_length=260)]] = Field(default_factory=list, max_length=5)
+    unresolved: str = Field(default="", max_length=180)
+    provider: Literal["codex", "openai-chatgpt", "gemini"] | None = None
+    cut: versions.Cut | None = None
     media: Selection | None = None
-    duration: float = Field(gt=0)
-    flattened: bool
+    duration: float = Field(default=0, ge=0)
+    flattened: bool = False
 
 
-@app.post("/api/revise")
-@app.post("/api/revise/{key}")
-def revise(data: Revision, user: User, key: str | None = None):
+@app.post("/api/chat")
+@app.post("/api/chat/{key}")
+def chat(data: Turn, user: User, key: str | None = None):
     if key:
         accessible(key, user)
-    elif not data.media:
-        raise HTTPException(422, "Pick a scene to start with.")
-    # Draft-only. Preview and save revalidate against the actual source.
-    reels.validate_cut(data.cut, data.duration)
-    change = versions.local(data.query, data.cut)
-    if change is None:
-        if not data.provider:
-            raise HTTPException(422, 'Try “Caption it \"Nope!\"”, “Move text to the top” or “Trim half a second off the end”.')
-        change = complete(user, data.provider, versions.context(data), versions.PROMPT, versions.Change)
-        if change is None:
-            raise HTTPException(503, 'Couldn’t draft that edit. Retry or try Caption it “Nope!” locally.')
-    if change.question or change.suggestions or change.search:
-        return dict(question=change.question, suggestions=change.suggestions, search=change.search)
+    if data.cut:
+        reels.validate_cut(data.cut, data.duration)
+    change = complete(user, data.provider, versions.context(data))
+    result = dict(reply=change.reply, pin=change.pin, separate=change.separate)
+    if change.question or change.suggestions or change.undo or change.scene:
+        return dict(**result, question=change.question, suggestions=change.suggestions,
+                    undo=change.undo, scene=change.scene)
+    if change.brief:
+        return dict(**result, matches=scenes.arrange(user["uid"], change.brief, scenes.library()))
+    if not change.model_fields_set.difference(result):
+        if any(result.values()):
+            return result
+        raise HTTPException(422, "I didn’t get a usable edit. Try again.")
+    if not data.cut:
+        raise HTTPException(422, "Which scene should I use for that?")
     if change.keep_shot or change.remove_shot:
         if not data.media or (change.keep_shot and change.remove_shot):
             raise HTTPException(422, "Describe one shot you’d like to keep.")
@@ -642,7 +639,7 @@ def revise(data: Revision, user: User, key: str | None = None):
         change.start_shift, change.end_shift = vision.locate(
             source["path"], data.cut, change.keep_shot or change.remove_shot, bool(change.remove_shot),
             edge=change.shot_edge)
-    return versions.apply(data, change)
+    return dict(**result, cut=versions.apply(data, change))
 
 
 class Still(Model):

@@ -35,6 +35,14 @@ module.exports=async function phones(browser,root,temp){
         assert.deepEqual(sizes,[width,0],name+" "+step+" horizontal overflow "+sizes)
       }
       try{
+        await p.route("**/api/gallery",async route=>{
+          const res=await route.fetch()
+          await route.fulfill({json:{...await res.json(),ideas:"codex"}})
+        })
+        await p.route("**/api/chat/*",route=>{
+          const {cut}=route.request().postDataJSON()
+          return route.fulfill({json:{cut:{...cut,caption:"Nope!"}}})
+        })
         await p.goto(root,{waitUntil:"domcontentloaded"})
         await p.waitForSelector(".tile")
         await p.waitForFunction(()=>document.querySelector(".tile img")?.naturalWidth>0)
@@ -57,6 +65,8 @@ module.exports=async function phones(browser,root,temp){
         }
         await p.tap("#remix")
         await p.waitForSelector("#instruction")
+        assert.equal(await p.locator("dialog[open]").count(),0)
+        assert.equal(await p.isVisible("#grid"),false)
         assert.equal(await p.locator("#start").count(),0)
         await p.waitForSelector("#manual:enabled")
         const checkGap=async()=>{
@@ -94,10 +104,10 @@ module.exports=async function phones(browser,root,temp){
         await p.waitForSelector('#sample[src^="blob:"]',{timeout:20000})
         await p.waitForFunction(()=>{
           const image=document.querySelector("#sample")
-          const box=image.getBoundingClientRect(), dialog=image.closest("dialog").getBoundingClientRect()
+          const box=image.getBoundingClientRect(), dialog={top:0,bottom:innerHeight}
           return image.naturalWidth>0&&box.top>=dialog.top-1&&box.bottom<=dialog.bottom+1
         })
-        await p.tap(".close")
+        await p.goBack()
         await p.tap(".tile")
         await p.tap("#hide")
         await p.tap("[data-tab=hidden]")
@@ -121,7 +131,7 @@ module.exports=async function phones(browser,root,temp){
         await p.waitForFunction(()=>{
           const image=document.querySelector("#sample")
           if(!image?.naturalWidth)return false
-          const box=image.getBoundingClientRect(), dialog=image.closest("dialog").getBoundingClientRect()
+          const box=image.getBoundingClientRect(), dialog={top:0,bottom:innerHeight}
           return box.top>=dialog.top-1 && box.bottom<=dialog.bottom+1
         })
         await fits("editor")

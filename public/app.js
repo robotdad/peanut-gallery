@@ -25,15 +25,15 @@ function icon(name) {
 }
 $$("[data-icon]").forEach(el=>el.innerHTML=icon(el.dataset.icon))
 const esc = value => String(value).replace(/[<>&"']/g,v=>"&#"+v.charCodeAt(0)+";")
-const modal=$("#modal"), inside=$("#inside")
+const modal=$("#modal"), inside=$("#inside"), studio=$("#studio"), expand=$("#expand")
 let state={items:[]}, tab="all", paused=matchMedia("(prefers-reduced-motion: reduce)").matches
 let previewURL, view=0, timer
 
 function message(text){
-  const box=modal.open?$("#error"):$("#notice")
+  const box=modal.open||!studio.hidden?$("#error"):$("#notice")
   box.textContent=text
   box.hidden=false
-  if(modal.open)box.scrollIntoView({block:"nearest"})
+  if(modal.open||!studio.hidden)box.scrollIntoView({block:"nearest"})
   else{
     clearTimeout(timer)
     timer=setTimeout(()=>box.hidden=true,4100)
@@ -70,16 +70,62 @@ function clean(){
   if(previewURL) URL.revokeObjectURL(previewURL)
   previewURL=null
 }
+let galleryY=0
+function setExpanded(expanded){
+  studio.classList.toggle("expanded",expanded)
+  expand.textContent=expanded?"Restore":"Expand"
+  expand.setAttribute("aria-pressed",String(expanded))
+}
+expand.onclick=()=>setExpanded(!studio.classList.contains("expanded"))
+function leaveStudio(){
+  if(studio.hidden)return
+  clean()
+  inside.replaceChildren()
+  modal.append(inside,$("#error"))
+  studio.hidden=true
+  document.body.classList.remove("making")
+  document.title="Peanut Gallery · Family GIFs"
+  window.scrollTo(0,galleryY)
+  $("#make").focus({preventScroll:true})
+}
+function closeStudio(){
+  leaveStudio()
+  if(history.state?.studio)history.back()
+}
+$("#galleryBack").onclick=closeStudio
+window.addEventListener("popstate",()=>{
+  if(!history.state?.studio)leaveStudio()
+  else if(studio.hidden)maker()
+})
 function show(title, content, type=""){
   clean()
   $("#notice").hidden=true
   $("#error").hidden=true
+  if(["conversation","ideas conversation","library","wide"].includes(type)){
+    if(modal.open)modal.close()
+    if(studio.hidden){
+      galleryY=window.scrollY
+      if(!history.state?.studio)history.pushState({studio:true},"","#make")
+      studio.hidden=false
+      document.body.classList.add("making")
+      studio.append(inside,$("#error"))
+    }
+    document.title=title+" · Peanut Gallery"
+    $("#studioTitle").textContent=title
+    studio.className=type
+    setExpanded(expand.getAttribute("aria-pressed")==="true")
+    inside.innerHTML=content
+    window.scrollTo(0,0)
+    $("#galleryBack").focus({preventScroll:true})
+    return
+  }
+  if(!studio.hidden)closeStudio()
   modal.className=type
   inside.innerHTML='<h2 id="heading">'+esc(title)+'</h2>'+content
   if(!modal.open)modal.showModal()
   modal.scrollTop=0
 }
-modal.onclose=()=>{clean();inside.replaceChildren()}
+modal.onclose=()=>{if(studio.hidden&&!modal.open){clean();inside.replaceChildren()}}
 $(".close").onclick=()=>modal.close()
 function needsLogin(fn){
   return state.name?fn():account()
@@ -424,7 +470,7 @@ function account(join=state.first){
 function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
   const modes=["Idea","Library","YouTube"]
   show("Make a GIF",'<div class="stack"><div class="tabs">'+modes.map(v=>'<button data-mode="'+v+'" class="'+(v===mode?"active":"")+'">'+(v==="Idea"?icon("chat")+"Chat":v)+'</button>').join("")+
-    '</div><div class="stack" id="source"></div></div>',mode==="Idea"?"ideas conversation":"")
+    '</div><div class="stack" id="source"></div></div>',mode==="Idea"?"ideas conversation":"library")
   $$(".tabs button").forEach(btn=>act(btn,()=>maker(btn.dataset.mode,draft)))
   const source=$("#source")
   if(mode==="Idea")return gifChat(source,draft,run)
@@ -797,9 +843,21 @@ $("#search").onkeydown=e=>{
 $("#sort").onchange=draw
 $("#motion").onclick=()=>{paused=!paused;draw()}
 document.addEventListener("keydown",e=>{
+  if(!studio.hidden){
+    if(e.key==="Escape"&&!e.isComposing)closeStudio()
+    return
+  }
   if(e.key==="/"&&!modal.open&&document.activeElement!==$("#search")){e.preventDefault();$("#search").focus()}
 })
-window.addEventListener("pageshow",()=>refresh().catch(e=>message(e.message)))
+window.addEventListener("pageshow",async()=>{
+  try{
+    await refresh()
+    if(location.hash==="#make"&&state.name&&studio.hidden){
+      if(!history.state?.studio)history.replaceState(null,"",location.pathname+location.search)
+      maker()
+    }
+  }catch(e){message(e.message)}
+})
 document.addEventListener("visibilitychange",()=>{
-  if(!document.hidden&&!modal.open)refresh().catch(e=>message(e.message))
+  if(!document.hidden&&studio.hidden&&!modal.open)refresh().catch(e=>message(e.message))
 })

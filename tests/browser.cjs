@@ -105,6 +105,19 @@ async function run(){
       await require("./phones.cjs")(b,root,temp)
       return
     }
+    await p.route("**/api/gallery",async route=>{
+      const res=await route.fetch()
+      await route.fulfill({json:{...await res.json(),ideas:"codex"}})
+    })
+    const edits=workstation?[{lines:[{text:"Tea?"}]},{position:"top"},{caption:"Just for me",lines:[]}]:
+      [{caption:"NO FRIES FOR YOU"},{caption:"Drive thru",separate:true},{caption:"Drive through"}]
+    await p.route("**/api/chat/*",route=>{
+      const {cut,provider}=route.request().postDataJSON()
+      assert.equal(provider,"codex")
+      const {separate,...edit}=edits.shift()
+      if(edit.lines?.length)edit.lines[0]={...cut.lines[0],...edit.lines[0]}
+      return route.fulfill({json:{separate,cut:{...cut,...edit}}})
+    })
     await p.goto(root,{waitUntil:"networkidle"})
     if(workstation){
       if((await (await p.request.get(root+"/api/gallery")).json()).file_copy){
@@ -158,17 +171,24 @@ async function run(){
       const files=await p.request.post(root+"/api/search",{headers:{"X-Troop":"1"},data:{kind:"Movies",query:"test reel"}})
       const source=(await files.json()).items[0].id
       const pitches=[]
-      await p.route("**/api/ideas",async route=>{
+      const scene={title:"Test reel",label:"Test reel",scene:"Try again",captions:["Just one package."],
+        start:.25,end:1.75,kind:"Movies",quote:"Let me out!",source}
+      const matches={ready:[],missing:[],leads:[],indexed:1}
+      await p.route("**/api/chat",async route=>{
         const body=route.request().postDataJSON()
         pitches.push(body.query)
-        const data={ready:[],missing:[],leads:[],indexed:1,notice:""}
-        if(body.query.includes("new idea"))data.ready.push({title:"Test reel",label:"Test reel",scene:"Second joke",
-          captions:["Just one package.","No refunds."],start:.4,end:1.6,kind:"Movies",quote:"No!",source})
-        else if(body.query.includes("unplaced"))data.leads.push({title:"Test reel",label:"Test reel",scene:"Lost",source,kind:"Movies",captions:["Lost."]})
-        else if(body.query.includes("Kirk"))data.missing.push({title:"Star Trek II",scene:"A scream",captions:["Patch!!!"]})
-        else data.ready.push({title:"Test reel",label:"Test reel",scene:"Try again",captions:["Just one package."],
-          start:.25,end:1.75,kind:"Movies",quote:"Let me out!",source})
-        await route.fulfill({json:data})
+        assert.equal(body.provider,"codex")
+        const answers=[
+          {matches:{...matches,ready:[scene]}},
+          {cut:{...body.cut,caption:"Not today."}},
+          {question:"I can’t read live posts. Paste the joke?"},
+          {matches:{...matches,leads:[{...scene,start:null,clue:"",captions:["Lost."]}]}},
+          {pin:true,matches:{...matches,ready:[{...scene,captions:["No refunds."]}]}},
+          {cut:{...body.cut,caption:"Look on Bluesky for a new idea"}},
+          {matches:{...matches,missing:[{title:"Star Trek II",scene:"A scream",captions:["Patch!!!"]}]}}
+        ]
+        if(pitches.length===2)assert.ok(body.history.some(line=>line.includes("Just one package")))
+        await route.fulfill({json:answers[pitches.length-1]})
       })
       await p.fill("#search","IT blocked my packages")
       await p.waitForSelector("#startIdea")
@@ -186,11 +206,11 @@ async function run(){
       await p.click("#undo")
       await p.click("#pitches summary")
       await p.waitForSelector(".still:visible")
-      assert.equal(pitches.length,1)
+      assert.equal(pitches.length,2)
       await p.fill("#idea","Look on Bluesky for the latest joke")
       await p.click("#pitch")
       await p.getByText(/can’t read live posts/).waitFor()
-      assert.equal(pitches.length,1)
+      assert.equal(pitches.length,3)
       await p.fill("#idea","Find an unplaced scene")
       await p.click("#pitch")
       await p.getByText(/couldn’t place that scene/).waitFor()
@@ -203,7 +223,7 @@ async function run(){
       await p.fill("#idea",'Caption it "Look on Bluesky for a new idea"')
       await p.click("#pitch")
       await p.waitForFunction(()=>document.querySelector("#sample").alt==="Look on Bluesky for a new idea")
-      assert.equal(pitches.length,3)
+      assert.equal(pitches.length,6)
       await p.fill("#idea","Find Kirk yelling Patch!!!")
       await p.click("#pitch")
       await p.getByText("Patch!!!",{exact:true}).click()
@@ -227,9 +247,9 @@ async function run(){
       assert.equal(imported.caption,"Patch!!!")
       assert.equal(imported.subtitles,false)
       assert.match(await p.innerText("#messages"),/Patch!!!/)
-      await p.click(".close")
+      await p.click("#galleryBack")
       await p.fill("#search","")
-      await p.unrouteAll({behavior:"wait"})
+      for(const path of ["preview","details","import","chat"])await p.unroute("**/api/"+path)
       for(const width of [320,390,600,820,941,1440]){
         await p.setViewportSize({width,height:950})
         assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
@@ -244,6 +264,13 @@ async function run(){
       await p.click(".tile")
       await p.click("#remix")
       await p.waitForSelector("#instruction")
+      assert.equal(await p.locator("dialog[open]").count(),0)
+      assert.equal(await p.isVisible("#grid"),false)
+      const initial=(await p.locator("#studio").boundingBox()).width
+      await p.click("#expand")
+      assert.ok((await p.locator("#studio").boundingBox()).width>initial)
+      await p.click("#expand")
+      await p.screenshot({path:temp+"/desktop-editor.png"})
       assert.equal(await p.locator("#start").count(),0)
       await p.fill("#instruction",'Change the first line to "Tea?"')
       await p.click("#revise")

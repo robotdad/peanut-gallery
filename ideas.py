@@ -1,5 +1,7 @@
 """Pitch short reactions, then match them to local footage. Never trust model times or paths."""
 import json
+import os
+import socket
 import shutil
 import subprocess
 import tempfile
@@ -7,6 +9,9 @@ import uuid
 from pathlib import Path
 
 from pydantic import BaseModel, Field
+
+
+WORKER = Path("/run/app/editor/editor.sock")
 
 
 class Pitch(BaseModel):
@@ -52,20 +57,22 @@ a movie. Never imply you read live social media or news."""
 
 
 def codex_brief(query, instruction=PROMPT, schema=Brief):
-    """Local operator only. The CLI owns sign-in. Never give it a library or project cwd."""
-    program = shutil.which("codex.exe")
+    """Run in a disposable directory without tools, project rules or API keys."""
+    program = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    env = {k:v for k,v in os.environ.items() if k not in
+           ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_BASE")}
     if not program:
         raise RuntimeError("Codex unavailable")
     with tempfile.TemporaryDirectory(prefix="gallery-idea-") as workspace:
         result = Path(workspace) / "pitch.json"
-        args = [program, "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
-                "--sandbox", "read-only", "-c", 'web_search="disabled"',
+        args = [program, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+                "--sandbox", "read-only", "-c", 'forced_login_method="chatgpt"', "-c", 'web_search="disabled"',
                 "-c", 'model_reasoning_effort="low"', "--color", "never", "-o", str(result)]
         for feature in ("shell_tool", "unified_exec", "plugins", "apps", "multi_agent",
                         "computer_use", "image_generation", "hooks", "memories"):
             args.extend(["--disable", feature])
         prompt = instruction + "\nRespond directly without tools. USER INPUT (JSON):\n" + json.dumps(query)
-        subprocess.run([*args, "-"], cwd=workspace, input=prompt.encode(), timeout=75, check=True,
+        subprocess.run([*args, "-"], cwd=workspace, env=env, input=prompt.encode(), timeout=75, check=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return parse(result.read_text(encoding="utf-8"), schema)
@@ -96,3 +103,44 @@ async def brainstorm(config, query, instruction=PROMPT, schema=Brief):
             answer = await endpoint.complete(request)
     text = "".join(block.text for block in answer.content if block.type == "text")
     return parse(text, schema)
+
+def worker_request(context, schema):
+    """The host controls the worker, its prompt and its login. Only send context."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(85)
+        sock.connect(str(WORKER))
+        sock.sendall(json.dumps(context, ensure_ascii=False).encode() + b"\n")
+        with sock.makefile("rb") as stream:
+            return schema.model_validate_json(stream.readline(32768))
+
+
+def serve():
+    """Standalone mode for the isolated, non-root editorial container."""
+    from versions import PROMPT as instruction, Change
+    if os.getuid() == 0:
+        raise SystemExit("Run as the editor user")
+    status = subprocess.run(["codex", "login", "status"], capture_output=True, timeout=15)
+    if status.returncode or b"ChatGPT" not in status.stdout + status.stderr:
+        raise SystemExit("Sign in with ChatGPT in the private editor container.")
+    if WORKER.is_socket():
+        WORKER.unlink()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(WORKER))
+        WORKER.chmod(0o660)
+        listener.listen(2)
+        while True:
+            client, _ = listener.accept()
+            with client:
+                try:
+                    client.settimeout(10)
+                    with client.makefile("rb") as stream:
+                        context = json.loads(stream.readline(32768))
+                    answer = codex_brief(context, instruction, Change)
+                    client.sendall(answer.model_dump_json(exclude_unset=True).encode() + b"\n")
+                except Exception:
+                    # Keep CLI diagnostics and conversation content out of container logs.
+                    print("Could not complete the editorial job.", flush=True)
+
+
+if __name__ == "__main__":
+    serve()
