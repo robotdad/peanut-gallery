@@ -19,6 +19,7 @@ import reels
 import scenes
 import server
 import versions
+import vision
 
 
 class Troop(unittest.TestCase):
@@ -373,6 +374,28 @@ class Troop(unittest.TestCase):
                 self.assertEqual(result["suggestions"], ["Got milk?", "Where’s IT?"])
                 self.assertEqual(model.call_args.args[0]["earlier_messages"], data["history"])
                 self.assertNotIn(pick["source"], str(model.call_args.args))
+
+    def test_visual_trim_at_a_specific_edge(self):
+        data = dict(query="cut the car at the end", media=self.select_source(),
+                    cut=dict(start=.1, end=2.417, caption="A reaction"), duration=3, flattened=False)
+        with patch("vision.locate", return_value=(0, -.917)) as locate, patch("server.complete") as model:
+            result = self.owner.post("/api/revise", json=data)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(locate.call_args.args[2:], ("the car", True))
+            self.assertEqual(locate.call_args.kwargs, {"edge": "end"})
+            cut = result.json()
+            self.assertEqual((cut["start"], cut["end"], cut["caption"]), (.1, 1.5, "A reaction"))
+            model.assert_not_called()
+        self.assertEqual(versions.local("Keep the car at the beginning.", None).shot_edge, "start")
+        self.assertEqual(versions.local("Trim half a second off the end", None).end_shift, -.5)
+        self.assertIsNone(versions.local("Cut the car at the end and change the caption", None))
+        self.assertEqual(versions.local('Caption it "Cut the car at the end"', None).caption,
+                         "Cut the car at the end")
+        ranges = [(0,28), (28,47)]
+        self.assertEqual(vision.edge_shot(ranges, [.25,.24], "end"), (28,47))
+        self.assertEqual(vision.edge_shot(ranges, [.24,.25], "start"), (0,28))
+        with self.assertRaises(server.HTTPException):
+            vision.edge_shot(ranges, [.28,.19], "end")
 
     def test_deployment_logo(self):
         folder = self.root / "branding"

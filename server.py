@@ -640,7 +640,8 @@ def revise(data: Revision, user: User, key: str | None = None):
         source = tool.source_details(data.media.source, fingerprint_source=False)["source"]
         reels.validate_cut(data.cut, source["duration"])
         change.start_shift, change.end_shift = vision.locate(
-            source["path"], data.cut, change.keep_shot or change.remove_shot, bool(change.remove_shot))
+            source["path"], data.cut, change.keep_shot or change.remove_shot, bool(change.remove_shot),
+            edge=change.shot_edge)
     return versions.apply(data, change)
 
 

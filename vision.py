@@ -51,7 +51,15 @@ def shots(np, frames):
     return list(zip(points, points[1:]))
 
 
-def locate(path, cut, description, remove):
+def edge_shot(ranges, scores, edge):
+    """A real transition plus a plausible subject match can disambiguate similar shots."""
+    i = 0 if edge == "start" else -1
+    if scores[i] < .18 or scores[i] < max(scores) - .025:
+        raise HTTPException(422, f"I couldn’t match that subject at the {edge}. Which shot should I keep?")
+    return ranges[i]
+
+
+def locate(path, cut, description, remove, *, edge=None):
     """Return relative shifts, keeping one contiguous reaction and its audio-free timing."""
     with lock:
         try:
@@ -71,7 +79,8 @@ def locate(path, cut, description, remove):
         if len(frames) < 8:
             raise HTTPException(422, "That loop is too short to separate into shots.")
         ranges = shots(np, frames)
-        if len(ranges) == 1:
+        continuous = len(ranges) == 1
+        if continuous:
             # Within one moving shot, compare short beats instead of inventing a scene cut.
             steps = np.linspace(0, len(frames), min(12, max(2, len(frames)//9))+1, dtype=int)
             ranges = list(zip(steps, steps[1:]))
@@ -88,19 +97,24 @@ def locate(path, cut, description, remove):
         pixels /= [.26862954, .26130258, .27577711]
         vectors = vision.run(None, {"pixel_values": pixels.transpose(0,3,1,2)})[0]
         scores = ((vectors @ target)/np.linalg.norm(vectors, axis=1)).reshape(-1,2).mean(axis=1)
-        peak = int(scores.argmax())
-        if scores[peak] < .18 or np.ptp(scores) < (.009 if len(ranges) < 5 else .015):
-            raise HTTPException(422, "I couldn’t isolate that shot. Describe what you want to keep instead.")
-        a,b = ranges[peak]
-        threshold = scores[peak] - min(.025, np.ptp(scores)*.45)
-        for i in range(peak-1, -1, -1):
-            if scores[i] < threshold:
-                break
-            a = ranges[i][0]
-        for i in range(peak+1, len(ranges)):
-            if scores[i] < threshold:
-                break
-            b = ranges[i][1]
+        if edge and not continuous:
+            a,b = edge_shot(ranges, scores, edge)
+        else:
+            peak = int(scores.argmax())
+            if scores[peak] < .18 or np.ptp(scores) < (.009 if len(ranges) < 5 else .015):
+                raise HTTPException(422, "I couldn’t isolate that shot. Describe what you want to keep instead.")
+            a,b = ranges[peak]
+            threshold = scores[peak] - min(.025, np.ptp(scores)*.45)
+            for i in range(peak-1, -1, -1):
+                if scores[i] < threshold:
+                    break
+                a = ranges[i][0]
+            for i in range(peak+1, len(ranges)):
+                if scores[i] < threshold:
+                    break
+                b = ranges[i][1]
+            if (edge == "start" and a != 0) or (edge == "end" and b != len(frames)):
+                raise HTTPException(422, f"I couldn’t isolate that at the {edge}. Which part should I keep?")
         start = float(a)/FPS
         end = duration if b == len(frames) else float(b)/FPS
         if remove:

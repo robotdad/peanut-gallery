@@ -39,6 +39,7 @@ class Change(Fields):
     suggestions: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=4)
     keep_shot: str = Field(default="", max_length=120)
     remove_shot: str = Field(default="", max_length=120)
+    shot_edge: Literal["start", "end"] | None = None
     search: str = Field(default="", max_length=600)
 
 
@@ -61,7 +62,9 @@ unless asked for one caption. New text replaces editable text and source subtitl
 Use earlier messages for context only. The latest instruction is the request.
 For a visual edit use local shot matching. Return {"remove_shot":"the subject"}
 or {"keep_shot":"description of the action or subject"} and let the local editor
-find the boundaries. Do not request seconds or guess timing. When flattened is
+find the boundaries. If the user specifies the beginning or end of the clip,
+include "shot_edge": "start" or "end" and leave that qualifier out of the subject.
+Do not request seconds or guess timing. When flattened is
 true, any lettering in the image is permanent. For requests to brainstorm captions
 return only {"suggestions":["first","second","third"]}. For a different scene or
 a new GIF idea return only {"search":"self-contained scene and caption brief"}.
@@ -80,15 +83,17 @@ def context(data):
 
 def local(query, cut):
     """Only consume an entire, unambiguous directive. Leave creative edits to the provider."""
-    q = re.sub(r"^(?:now |please )+", "", query, flags=re.I)
-    shot = re.fullmatch(r"(cut(?: out)?|drop|remove|lose|skip|keep(?: only)?|focus on) "
+    q = re.sub(r"^(?:now |please )+", "", query.strip(), flags=re.I)
+    shot = re.fullmatch(r"(cut(?: out)?|trim(?: off)?|drop|remove|lose|skip|keep(?: only)?|focus on) "
                         r"(?:(?:the )?shot (?:of|with) )?((?:the|a|an|that|her|his) [\w' -]{1,95}?)"
+                        r"(?: (?:at|from|off) (?:the )?(start|beginning|end)(?: of (?:the |this )?(?:gif|clip|loop))?)?"
                         r"(?:[,.;]?\s*we (?:don['’]t|do not) need (?:that|it))?[.!]?", q, re.I)
-    if shot and not re.search(r"\b(?:text|captions?|subtitles?|lines?|seconds?|start|end|and|then|words?)\b",
+    if shot and not re.search(r"\b(?:text|captions?|subtitles?|lines?|seconds?|start|beginning|end|and|then|words?)\b",
                               shot[2], re.I):
+        edge = shot[3] and ("end" if shot[3].lower() == "end" else "start")
         if shot[1].lower().startswith(("keep", "focus")):
-            return Change(keep_shot=shot[2])
-        return Change(remove_shot=shot[2])
+            return Change(keep_shot=shot[2], shot_edge=edge)
+        return Change(remove_shot=shot[2], shot_edge=edge)
     dest = re.fullmatch(r"(?:(?:move|put) (?:the )?(?:it|captions?|text) (?:to|at) (?:the )?)?"
                         r"(top|middle|bottom)[.!]?", q, re.I)
     if dest:
