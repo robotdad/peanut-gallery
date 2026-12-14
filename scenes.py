@@ -231,6 +231,8 @@ def arrange(uid, brief, index):
         card = dict(title=pitch.title, scene=pitch.scene, episode=pitch.episode,
                     clue=next((q.strip()[:200] for q in pitch.quotes if q.strip()), ""),
                     captions=[c.strip() for c in pitch.captions if c.strip() and len(c) <= 100])
+        if brief.quote:
+            card["captions"] = []
         if not video:
             missing.append(card)
             return
@@ -251,7 +253,7 @@ def arrange(uid, brief, index):
 
     for pitch in brief.pitches:
         choices = candidates(index, pitch) if pitch.title else index.videos
-        match = dialogue(choices, pitch.quotes, used, 1)
+        match = dialogue(choices, [brief.quote] if brief.quote else pitch.quotes, used, 1)
         if match:
             add(pitch, *match[0])
         elif pitch.title and len(choices) == 1:
@@ -260,7 +262,7 @@ def arrange(uid, brief, index):
             add(pitch)
             if pitch.title and choices:
                 missing[-1]["ambiguous"] = True
-    if not brief.specific:
+    if not brief.specific and not brief.quote:
         for reaction in brief.reactions:
             match = dialogue(index.videos, reaction.quotes, used, 1)
             if match:
@@ -272,3 +274,15 @@ def arrange(uid, brief, index):
             add(pitch)
     return dict(ready=ready[:5], leads=leads[:4], missing=missing,
                 indexed=sum(bool(v.lines) for v in index.videos), partial=index.partial)
+
+
+def evidence(index, messages):
+    """Return real subtitle hits for literal message text, without interpreting intent."""
+    found, used = [], set()
+    for message in messages:
+        for video, (_, _, line) in dialogue(index.videos, [message], used, 3):
+            found.append(dict(title=video.label, quote=line))
+            used.add(video.path)
+            if len(found) >= 5:
+                return found
+    return found

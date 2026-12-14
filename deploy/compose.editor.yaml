@@ -9,15 +9,16 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 96
-    mem_limit: 768m
+    mem_limit: 1500m
     cpus: 1
     stop_grace_period: 90s
     tmpfs:
       - /tmp:size=128m,mode=1777
     environment:
       CODEX_HOME: /editor-home
-      TROOP_CODEX_MODEL: ${TROOP_CODEX_MODEL:-gpt-6-luna}
-      HOME: /tmp
+      TROOP_CODEX_MODEL: ${TROOP_CODEX_MODEL:-gpt-6.1-sol}
+      HOME: /editor-home
+      TROOP_AGENT_TOKEN_FILE: /editor-home/subscription.json
     volumes:
       - {type: bind, source: "${LOCAL:?Private host directory}/codex", target: /usr/local/bin/codex, read_only: true, bind: {create_host_path: false}}
       - {type: bind, source: "${LOCAL}/editor-home", target: /editor-home, bind: {create_host_path: false}}

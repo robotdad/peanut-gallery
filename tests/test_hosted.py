@@ -32,12 +32,12 @@ with TestClient(app,base_url=server.ORIGIN) as c:
         g=c.get("/api/gallery").json()
         assert g["name"]==key.title() and g["owner"]==(key=="one")
         assert g["items"]==[] and g["hosted"] and not g["workstation"] and not g["first"]
-        with patch("ideas.WORKER") as worker, patch("ideas.worker_request") as call:
+        with patch("ideas.WORKER") as worker, patch("gallery_tools.request") as call:
             worker.is_socket.return_value=True
-            call.return_value=versions.Change(question="Which scene?")
+            call.return_value={"reply":"Which scene?"}
             assert c.get("/api/gallery").json()["ideas"]=="codex"
             response=c.post("/api/chat",json=dict(query="make a reaction",provider="codex"))
-            assert response.json()["question"]=="Which scene?"
+            assert response.json()["reply"]=="Which scene?"
             assert call.call_args.args[0]["earlier_messages"]==[]
             worker.is_socket.return_value=False
             assert c.post("/api/chat",json=dict(query="undo",provider="codex")).status_code==403

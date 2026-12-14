@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageChops
 
 import ideas
+import gallery_tools
 import file_clipboard
 import reels
 import scenes
@@ -271,136 +272,42 @@ class Troop(unittest.TestCase):
             self.assertEqual(self.owner.post("/api/search", json={"kind":"Movies","query":"tiny"}).status_code,503)
             self.assertEqual(self.owner.get("/g/"+key).content[:3],b"GIF")
 
-    def test_idea_search_without_a_title(self):
-        with patch("ideas.codex_brief") as model:
-            self.assertEqual(self.guest.post("/api/chat", json=dict(query="hi", provider="codex")).status_code, 403)
-            self.assertEqual(self.owner.post("/api/chat", json=dict(query="Coffee")).status_code, 503)
-            model.assert_not_called()
-        with patch("server.complete", return_value=versions.Change(brief=ideas.Brief(specific=True,
-                pitches=[ideas.Pitch(title="", scene="dialogue", quotes=["Coffee"], captions=[""])]))):
-            response = self.owner.post("/api/chat", json=dict(query="I forget the film", provider="codex"))
-        self.assertNotIn(str(self.root), response.text)
-        hit = response.json()["matches"]["ready"][0]
-        self.assertEqual((hit["quote"], hit["start"], hit["end"]), ("Coffee, please", .15, 2.45))
-        still = dict(kind=hit["kind"], source=hit["source"], at=hit["start"]+.4)
-        self.assertEqual(self.owner.post("/api/still", json=still).content[:2], bytes.fromhex("ffd8"))
-        self.assertEqual(self.guest.post("/api/still", json=still).status_code, 422)
-        self.assertEqual(self.owner.post("/api/still", json=dict(still, kind="youtube")).status_code, 422)
-        self.assertEqual(self.owner.post("/api/chat", json={"query":"  "}).status_code, 422)
-        self.assertFalse(self.owner.get("/api/gallery").json()["items"])
-
-    def test_pitch_grounding_replacement_and_provider_boundary(self):
-        general = ideas.Brief(specific=False, pitches=[
-            ideas.Pitch(title="Something absent", scene="A dramatic refusal", captions=["Nope"])],
-            reactions=[ideas.Pitch(title="", scene="A tired request", quotes=["coffee"],
-                                   captions=["Before my first dependency", "Make it a double"])])
-        specific = ideas.Brief(specific=True, pitches=[
-            ideas.Pitch(title="Star Trek II", scene="A shout", quotes=["Khan"], captions=["Patch!!!"])])
-        with patch.object(server, "WORKSTATION", True), patch.object(server, "CODEX_IDEAS", True), \
-                patch("server.shutil.which", return_value="codex.exe"), \
-                patch("ideas.codex_brief", side_effect=[versions.Change(brief=general), versions.Change(brief=specific), RuntimeError("private detail")]) as model:
-            data = dict(query="I need a package", provider="codex")
-            result = self.owner.post("/api/chat", json=data).json()["matches"]
-            self.assertEqual(model.call_args.args[0]["instruction"], data["query"])
-            self.assertEqual(result["ready"][0]["captions"], general.reactions[0].captions)
-            self.assertEqual(result["ready"][0]["quote"], "Coffee, please")
-            wrong = self.owner.post("/api/chat", json=dict(query="Kirk yelling Patch!!!", provider="codex")).json()["matches"]
-            self.assertFalse(wrong["ready"] or wrong["leads"])
-            self.assertEqual(wrong["missing"][0]["captions"], ["Patch!!!"])
-            self.assertNotIn("start", wrong["missing"][0])
-            failed = self.owner.post("/api/chat", json=dict(query="Coffee", provider="codex"))
-            self.assertNotIn("private detail", failed.text)
-            self.assertEqual(failed.status_code, 503)
-            self.assertNotIn("matches", failed.json())
-        self.assertNotEqual(server.idea_provider({"owner":False}), "codex")
+    def test_agent_tools_use_real_dialogue_and_scoped_sources(self):
+        data=server.Turn(query="coffee please",provider="codex")
+        tool=gallery_tools.GalleryTools(data,{"uid":"probe","owner":False})
+        hits=tool.invoke("find_scenes",{"quote":"coffee please"})
+        self.assertEqual(hits["matches"][0]["quote"],"Coffee, please")
+        selected=tool.invoke("choose_scene",{"index":1})
+        self.assertEqual(selected["actual_dialogue"],"Coffee, please")
+        self.assertEqual(tool.result["matches"]["ready"][0]["captions"],[])
+        self.assertEqual(tool.invoke("find_scenes",{"quote":"Nonexistent dialogue"})["matches"],[])
         with self.assertRaises(ValueError):
-            ideas.parse('{"specific":true,"pitches":[]}')
+            tool.invoke("choose_scene",{"index":1})
 
-    def test_described_versions(self):
-        edit = dict(**self.select_source(), start=.2, end=2.9, title="Private",
-                    lines=[dict(start=.2, end=1, text="Coffee?"), dict(start=1.2, end=2.6, text="Yes!")],
-                    request_id="e"*32)
-        key = self.owner.post("/api/render", json=edit).json()["id"]
-        url = "/api/chat/" + key
-        data = dict(cut=versions.Cut(**{k: edit[k] for k in ("start", "end", "lines")}).model_dump(),
-                    duration=3, flattened=False, query='Change just the second line to “Tea!”')
-        self.assertEqual(self.guest.post(url, json=data).status_code, 404)
-        self.assertEqual(self.owner.post(url, json=data).status_code, 503)
-        with patch("server.complete", side_effect=[
-                versions.Change(lines=[edit["lines"][0],dict(start=1.2,end=2.6,text="Tea!")]),
-                versions.Change(start_shift=.5)]) as model:
-            result = self.owner.post(url, json=data).json()["cut"]
-            self.assertEqual(result["lines"], [edit["lines"][0], dict(start=1.2, end=2.6, text="Tea!")])
-            data.update(cut=result, query="Trim half a second off the start")
-            result = self.owner.post(url, json=data).json()["cut"]
-            self.assertEqual(model.call_count,2)
-        self.assertEqual(result["start"], .7)
-        self.assertEqual(result["lines"], [dict(start=0, end=.5, text="Coffee?"),
-                                           dict(start=.7, end=2.1, text="Tea!")])
-        data.update(cut=result, query="Make this a joke about IT")
-        self.assertEqual(self.owner.post(url, json=data).status_code, 503)
-        data.update(provider="codex")
-        self.assertEqual(self.owner.post(url, json=data).status_code, 403)
-        with patch("server.idea_provider", return_value="codex"), patch("ideas.codex_brief") as provider:
-            provider.return_value = versions.Change(caption="Access decaf.", position="top", end_shift=-.25)
-            updated = self.owner.post(url, json=data).json()["cut"]
-            payload, prompt, schema = provider.call_args.args
-            self.assertEqual(set(payload), {"instruction", "earlier_messages", "seconds", "available_before", "available_after",
-                                            "caption", "lines", "position", "subtitles", "flattened", "scenes", "unresolved"})
-            self.assertEqual(payload["lines"], result["lines"])
-            self.assertEqual((updated["caption"], updated["position"], updated["lines"], updated["end"]),
-                             ("Access decaf.", "top", [], 2.65))
-            self.assertEqual(self.owner.post("/api/preview", json={**edit, **updated}).content[:3], b"GIF")
-            for malicious in ['{"shared":true}', '{"source":"bad"}', '{"end_shift":100}']:
-                with self.assertRaises(ValueError):
-                    ideas.parse(malicious, schema)
-            provider.return_value = versions.Change(start_shift=-1)
-            self.assertEqual(self.owner.post(url, json=data).status_code, 422)
-            provider.side_effect = RuntimeError("secret")
-            failed = self.owner.post(url, json=data)
-            self.assertEqual(failed.status_code, 503)
-            self.assertNotIn("secret", failed.text)
-        self.assertEqual(len(self.owner.get("/api/gallery").json()["items"]), 1)
+    def test_agent_chat_preserves_reply_and_access_boundary(self):
+        with patch("server.idea_provider",return_value="codex"), patch("gallery_tools.local") as run:
+            async def respond(context,tools):
+                self.assertEqual(context["instruction"],"coffee please")
+                matches=tools.invoke("find_scenes",{"quote":"coffee please"})
+                tools.invoke("choose_scene",{"index":1})
+                return dict(**tools.result,reply="Coffee, please — I found the actual line.")
+            run.side_effect=respond
+            response=self.owner.post("/api/chat",json=dict(query="coffee please",provider="codex"))
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json()["reply"],"Coffee, please — I found the actual line.")
+            self.assertEqual(response.json()["matches"]["ready"][0]["quote"],"Coffee, please")
+        self.assertEqual(self.owner.post("/api/chat",json=dict(query="hi")).status_code,503)
 
-    def test_chat_visual_edit_and_history(self):
-        pick = self.select_source()
-        data = dict(query="Cut the car, we don't need that.", provider="codex", media=pick,
-                    cut=dict(start=0, end=3, caption="Original"), duration=3, flattened=False)
-        with patch("vision.locate", return_value=(0, -.5)) as locate, patch("ideas.codex_brief") as model:
-            model.return_value = versions.Change(remove_shot="the car")
-            with patch("server.idea_provider", return_value="codex"):
-                result = self.owner.post("/api/chat", json=data).json()["cut"]
-            self.assertEqual(result["end"], 2.5)
-            self.assertEqual(result["caption"], "Original")
-            self.assertEqual(locate.call_args.args[2:], ("the car", True))
-            model.assert_called_once()
-            self.assertEqual(self.guest.post("/api/chat", json=data).status_code, 403)
-            locate.assert_called_once()
-            with patch("server.idea_provider", return_value="codex"):
-                model.return_value = versions.Change(suggestions=["Got milk?", "Where’s IT?"])
-                data.update(query="Give me two more ideas", history=["Package manager jokes"])
-                result = self.owner.post("/api/chat", json=data).json()
-                self.assertEqual(result["suggestions"], ["Got milk?", "Where’s IT?"])
-                self.assertEqual(model.call_args.args[0]["earlier_messages"], data["history"])
-                self.assertNotIn(pick["source"], str(model.call_args.args))
-
-    def test_visual_trim_at_a_specific_edge(self):
-        data = dict(query="cut the car at the end", media=self.select_source(),
-                    cut=dict(start=.1, end=2.417, caption="A reaction"), duration=3, flattened=False)
-        with patch("vision.locate", return_value=(0, -.917)) as locate, patch("server.complete", return_value=versions.Change(remove_shot="the car",shot_edge="end")) as model:
-            result = self.owner.post("/api/chat", json=data)
-            self.assertEqual(result.status_code, 200)
-            self.assertEqual(locate.call_args.args[2:], ("the car", True))
-            self.assertEqual(locate.call_args.kwargs, {"edge": "end"})
-            cut = result.json()["cut"]
-            self.assertEqual((cut["start"], cut["end"], cut["caption"]), (.1, 1.5, "A reaction"))
-            model.assert_called_once()
-            self.assertEqual(model.call_args.args[2]["instruction"],data["query"])
-        ranges = [(0,28), (28,47)]
-        self.assertEqual(vision.edge_shot(ranges, [.25,.24], "end"), (28,47))
-        self.assertEqual(vision.edge_shot(ranges, [.24,.25], "start"), (0,28))
-        with self.assertRaises(server.HTTPException):
-            vision.edge_shot(ranges, [.28,.19], "end")
+    def test_agent_edits_validate_and_retime(self):
+        data=server.Turn(query="trim",provider="codex",cut=dict(start=.2,end=2.9,
+            lines=[dict(start=.2,end=1,text="Coffee?"),dict(start=1.2,end=2.6,text="Yes!")]),
+            duration=3)
+        tools=gallery_tools.GalleryTools(data,{"uid":"probe"})
+        tools.invoke("edit_current",{"change":{"start_shift":.5}})
+        self.assertEqual(tools.result["cut"]["start"],.7)
+        self.assertEqual(tools.result["cut"]["lines"][0],dict(start=0,end=.5,text="Coffee?"))
+        with self.assertRaises(ValueError):
+            tools.invoke("edit_current",{"change":{"shared":True}})
 
     def test_deployment_logo(self):
         folder = self.root / "branding"

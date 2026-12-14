@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 import file_clipboard
 import ideas
+import gallery_tools
 import reels
 import scenes
 import versions
@@ -573,26 +574,6 @@ def idea_provider(user):
 pitch_lock = threading.Lock()
 
 
-def complete(user, provider, context):
-    if not provider:
-        raise HTTPException(503, "GIF chat isn’t connected. Check the host sign-in or use Library.")
-    if provider != idea_provider(user):
-        raise HTTPException(403, "The chat service has changed. Refresh the gallery.")
-    if not pitch_lock.acquire(timeout=10):
-        raise HTTPException(429, "Another idea is cooking. Try again shortly.")
-    try:
-        if provider == "codex":
-            if HOSTED:
-                return ideas.worker_request(context, versions.Change)
-            return ideas.codex_brief(context, versions.PROMPT, versions.Change)
-        return asyncio.run(asyncio.wait_for(ideas.brainstorm(
-            reels.provider(user), context, versions.PROMPT, versions.Change), timeout=75))
-    except Exception:
-        raise HTTPException(503, "GIF chat couldn’t finish. Retry or check the host sign-in.") from None
-    finally:
-        pitch_lock.release()
-
-
 class Selection(Model):
     kind: Literal["Movies", "TV", "youtube", "gif"]
     source: str = Field(pattern=r"^source_[a-f0-9]{64}$")
@@ -617,29 +598,26 @@ def chat(data: Turn, user: User, key: str | None = None):
         accessible(key, user)
     if data.cut:
         reels.validate_cut(data.cut, data.duration)
-    change = complete(user, data.provider, versions.context(data))
-    result = dict(reply=change.reply, pin=change.pin, separate=change.separate)
-    if change.question or change.suggestions or change.undo or change.scene:
-        return dict(**result, question=change.question, suggestions=change.suggestions,
-                    undo=change.undo, scene=change.scene)
-    if change.brief:
-        return dict(**result, matches=scenes.arrange(user["uid"], change.brief, scenes.library()))
-    if not change.model_fields_set.difference(result):
-        if any(result.values()):
-            return result
-        raise HTTPException(422, "I didn’t get a usable edit. Try again.")
-    if not data.cut:
-        raise HTTPException(422, "Which scene should I use for that?")
-    if change.keep_shot or change.remove_shot:
-        if not data.media or (change.keep_shot and change.remove_shot):
-            raise HTTPException(422, "Describe one shot you’d like to keep.")
-        tool = reels.library(user["uid"], data.media.kind)
-        source = tool.source_details(data.media.source, fingerprint_source=False)["source"]
-        reels.validate_cut(data.cut, source["duration"])
-        change.start_shift, change.end_shift = vision.locate(
-            source["path"], data.cut, change.keep_shot or change.remove_shot, bool(change.remove_shot),
-            edge=change.shot_edge)
-    return dict(**result, cut=versions.apply(data, change))
+    if not data.provider:
+        raise HTTPException(503,"Chat is offline. Check the agent service.")
+    if data.provider != idea_provider(user):
+        raise HTTPException(403,"Refresh the gallery to reconnect chat.")
+    context = versions.context(data)
+    tools = gallery_tools.GalleryTools(data,user)
+    if not pitch_lock.acquire(timeout=10):
+        raise HTTPException(429,"Another GIF is cooking. Try again shortly.")
+    try:
+        if HOSTED:
+            if not ideas.WORKER.is_socket():
+                raise HTTPException(503,"Chat is offline. Check the agent service.")
+            return gallery_tools.request(context,tools)
+        return asyncio.run(gallery_tools.local(context,tools))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503,"Chat could not finish. Your draft is still here. Try again.") from None
+    finally:
+        pitch_lock.release()
 
 
 class Still(Model):

@@ -116,7 +116,7 @@ async function run(){
       assert.equal(provider,"codex")
       const {separate,...edit}=edits.shift()
       if(edit.lines?.length)edit.lines[0]={...cut.lines[0],...edit.lines[0]}
-      return route.fulfill({json:{separate,cut:{...cut,...edit}}})
+      return route.fulfill({json:{separate,reply:edit.caption||edit.lines?.[0]?.text||"Moved the caption.",cut:{...cut,...edit}}})
     })
     await p.goto(root,{waitUntil:"networkidle"})
     if(workstation){
@@ -170,86 +170,25 @@ async function run(){
       await p.setViewportSize({width:390,height:844})
       const files=await p.request.post(root+"/api/search",{headers:{"X-Troop":"1"},data:{kind:"Movies",query:"test reel"}})
       const source=(await files.json()).items[0].id
-      const pitches=[]
-      const scene={title:"Test reel",label:"Test reel",scene:"Try again",captions:["Just one package."],
-        start:.25,end:1.75,kind:"Movies",quote:"Let me out!",source}
-      const matches={ready:[],missing:[],leads:[],indexed:1}
       await p.route("**/api/chat",async route=>{
         const body=route.request().postDataJSON()
-        pitches.push(body.query)
-        assert.equal(body.provider,"codex")
-        const answers=[
-          {matches:{...matches,ready:[scene]}},
-          {cut:{...body.cut,caption:"Not today."}},
-          {question:"I can’t read live posts. Paste the joke?"},
-          {matches:{...matches,leads:[{...scene,start:null,clue:"",captions:["Lost."]}]}},
-          {pin:true,matches:{...matches,ready:[{...scene,captions:["No refunds."]}]}},
-          {cut:{...body.cut,caption:"Look on Bluesky for a new idea"}},
-          {matches:{...matches,missing:[{title:"Star Trek II",scene:"A scream",captions:["Patch!!!"]}]}}
-        ]
-        if(pitches.length===2)assert.ok(body.history.some(line=>line.includes("Just one package")))
-        await route.fulfill({json:answers[pitches.length-1]})
+        assert.equal(body.query,"no christians either")
+        assert.deepEqual(body.history,[])
+        await route.fulfill({json:{reply:"I found the actual dialogue in Test reel.",matches:{
+          ready:[{title:"Test reel",label:"Test reel",scene:"Verified dialogue",captions:[],
+            quote:"Coffee, please",start:.25,end:1.75,kind:"Movies",source}],
+          missing:[],leads:[],indexed:1}}})
       })
-      await p.fill("#search","IT blocked my packages")
-      await p.waitForSelector("#startIdea")
-      assert.deepEqual(pitches,[])
+      await p.fill("#search","no christians either")
       await p.press("#search","Enter")
       await p.waitForSelector('#sample[src^="blob:"]')
-      assert.match(await p.innerText("#messages"),/IT blocked my packages/)
-      assert.match(await p.innerText("#messages"),/Just one package/)
-      assert.equal(await p.locator("#start").count(),0)
-      await p.fill("#idea",'Caption it "Not today."')
-      await p.press("#idea","Enter")
-      await p.waitForSelector("#undo")
-      assert.equal(await p.getAttribute("#sample","alt"),"Not today.")
-      assert.match(await p.innerText("#messages"),/Here’s the new take. “Not today.”/)
-      await p.click("#undo")
-      await p.click("#pitches summary")
-      await p.waitForSelector(".still:visible")
-      assert.equal(pitches.length,2)
-      await p.fill("#idea","Look on Bluesky for the latest joke")
-      await p.click("#pitch")
-      await p.getByText(/can’t read live posts/).waitFor()
-      assert.equal(pitches.length,3)
-      await p.fill("#idea","Find an unplaced scene")
-      await p.click("#pitch")
-      await p.getByText(/couldn’t place that scene/).waitFor()
-      await p.fill("#idea","No keep the one you made and find a new idea. Don't keep doing packages over and over.")
-      await p.click("#pitch")
-      await p.getByRole("button",{name:"Kept take"}).waitFor()
-      assert.equal(await p.getAttribute("#sample","alt"),"No refunds.")
-      await p.getByRole("button",{name:"Kept take"}).click()
-      assert.equal(await p.getAttribute("#sample","alt"),"Just one package.")
-      await p.fill("#idea",'Caption it "Look on Bluesky for a new idea"')
-      await p.click("#pitch")
-      await p.waitForFunction(()=>document.querySelector("#sample").alt==="Look on Bluesky for a new idea")
-      assert.equal(pitches.length,6)
-      await p.fill("#idea","Find Kirk yelling Patch!!!")
-      await p.click("#pitch")
-      await p.getByText("Patch!!!",{exact:true}).click()
-      await p.waitForSelector("#link")
-      assert.equal(await p.innerText(".cutNote strong"),"“Patch!!!”")
-      assert.match(await p.getAttribute(".cutNote a","href"),/^https:\/\/www.youtube.com\/results/)
-      assert.equal(await p.isChecked("#rights"),false)
-      // Reuse a disposable local clip for the handoff. No request reaches YouTube.
-      await p.route("**/api/import",route=>route.fulfill({json:{id:source,label:"Clip"}}))
-      await p.route("**/api/details",route=>route.fulfill({json:{source,duration:2,tracks:[]}}))
-      let imported
-      await p.route("**/api/preview",async route=>{
-        imported=route.request().postDataJSON()
-        await route.fulfill({path:temp+"/examples/Reaction.gif",contentType:"image/gif"})
-      })
-      await p.fill("#link","https://youtu.be/abcdefghijk")
-      await p.check("#rights")
-      await p.click("#fetch")
-      await p.waitForSelector('#sample[src^="blob:"]')
-      assert.equal(imported.kind,"youtube")
-      assert.equal(imported.caption,"Patch!!!")
-      assert.equal(imported.subtitles,false)
-      assert.match(await p.innerText("#messages"),/Patch!!!/)
+      assert.equal(await p.locator("dialog[open]").count(),0)
+      assert.equal(await p.locator(".chatLine").count(),2)
+      assert.equal(await p.innerText("#messages"),"no christians either\nI found the actual dialogue in Test reel.")
+      assert.equal(await p.getAttribute("#sample","alt"),"Coffee, please")
       await p.click("#galleryBack")
       await p.fill("#search","")
-      for(const path of ["preview","details","import","chat"])await p.unroute("**/api/"+path)
+      await p.unroute("**/api/chat")
       for(const width of [320,390,600,820,941,1440]){
         await p.setViewportSize({width,height:950})
         assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)

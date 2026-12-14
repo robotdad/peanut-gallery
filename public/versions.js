@@ -9,7 +9,7 @@ function gifChat(root,draft,run=false){
   const original=draft.original, current=view
   const alive=()=>view===current&&root.isConnected
   const provider=state.ideas
-  const service={codex:"ChatGPT via Codex","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[provider]
+  const service={codex:"ChatGPT via Amplifier Agent","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[provider]
   const log=draft.log??=[], takes=draft.takes??=[]
   const latest=()=>takes.at(-1)
   const hint=service?service+" receives messages, scene labels, captions and timing. Video stays here.":
@@ -34,7 +34,12 @@ function gifChat(root,draft,run=false){
   function bubble(text,mine=false,target=messages){
     const msg=document.createElement("div")
     msg.className="chatLine"+(mine?" me":"")
-    msg.textContent=text
+    if(mine)msg.textContent=text
+    else{
+      msg.innerHTML=esc(text).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")
+        .replace(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g,
+          '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    }
     target.append(msg)
   }
   function say(text,mine=false){
@@ -84,7 +89,11 @@ function gifChat(root,draft,run=false){
     try{await fn()}
     catch(e){
       if(alive()){
-        bubble(e.message,false,reply)
+        const failure=document.createElement("p")
+        failure.className="chatStatus"
+        failure.setAttribute("role","alert")
+        failure.textContent=e.message
+        reply.append(failure)
         if(draft.last)button(reply,"Try again",()=>{input.value=draft.last;send.click()})
       }
     }finally{
@@ -128,7 +137,7 @@ function gifChat(root,draft,run=false){
     takes.push({...take,blob,title})
     if(takes.length>7)takes.splice(1,1)
     draft.suggestions=null
-    say(answer)
+    if(answer)say(answer)
     display()
   }
   function options(data){
@@ -147,7 +156,7 @@ function gifChat(root,draft,run=false){
       await choose(pick)
     }))
   }
-  async function choose(pick){
+  async function choose(pick,answer=""){
     draft.choice=pick
     if(!pick?.source)return maker(pick?.ambiguous?"Library":"YouTube",draft)
     status("Opening the footage…")
@@ -155,7 +164,7 @@ function gifChat(root,draft,run=false){
     const info=await api("details",{kind,source:id})
     if(!alive())return
     const source={...info,kind,source:id,flattened:false}
-    let start=pick.start,end=pick.end
+    let start=pick.start,end=pick.end, quote=pick.quote||""
     if(start==null&&kind!=="youtube"){
       status("Checking dialogue in the source…")
       for(const track of info.tracks.filter(t=>t.kind==="text").slice(0,3)){
@@ -166,10 +175,11 @@ function gifChat(root,draft,run=false){
         start=Math.max(0,hits[0].start-.35)
         end=Math.min(start+12,hits[0].end+.55)
         source.track=track.id
+        quote=hits[0].text
         break
       }
       if(start==null){
-        say("I found "+label+" but couldn’t place that scene. Do you remember any dialogue, or should we try another idea?")
+        status("No verified moment in "+label+".")
         draft.unresolved=pick
         return
       }
@@ -177,42 +187,31 @@ function gifChat(root,draft,run=false){
     start=start??0
     end=Math.min(end??3,Math.floor(info.duration*1000)/1000)
     const title=(caption||pick.quote||label).slice(0,70)
-    const cut={start,end,caption:caption||pick.quote?.slice(0,100)||"",position:"bottom",lines:[],subtitles:false}
+    const cut={start,end,caption:caption||quote.slice(0,100)||"",position:pick.position||"bottom",lines:pick.lines||[],subtitles:false}
     draft.unresolved=null
-    await render({source,cut,title,label},"Here’s my cut of "+label+". "+(cut.caption?"“"+cut.caption+"”":""))
+    await render({source,cut,title,label},answer)
   }
-  async function present(data){
+  async function present(data,answer=""){
     draft.suggestions=null
     list.replaceChildren()
     draft.results=data
     draft.choice=draft.unresolved=null
     options(data)
     if(data.ready.length){
-      const n=data.ready.length
-      say(n===1?"I found a match. I’ll try it now.":"I found "+n+" matches. I’ll try the first. You can ask for another.")
       const first=data.ready[0]
-      await choose({...first,caption:first.captions[0]||""})
+      await choose({...first,caption:first.captions[0]||""},answer)
     }else if(data.leads.length){
       const pick=data.leads[0]
       await choose({...pick,caption:pick.captions[0]||""})
     }else{
-      say(data.missing.length?"I couldn’t find that scene here. Try another idea or bring a permitted YouTube clip.":
-        "No matches yet. Try a line of dialogue or another idea.")
+      status("No verified clip selected.")
     }
   }
-  function suggestions(items){
-    draft.suggestions=items
-    const summary=items.map((s,i)=>(i+1)+". "+s).join("\n")
-    log.push({text:summary,mine:false})
-    draft.pendingSummary=summary
-    bubble("Pick a caption or tell me what to change.",false,reply)
-    for(const [i,text] of items.entries())button(reply,(i+1)+". "+text,()=>submit("Use caption "+(i+1)))
-  }
   function back(){
-    if(takes.length<2)return say("You’re at the first take.")
+    if(takes.length<2)return
     takes.pop()
     draft.suggestions=null
-    say("Back to the previous take.")
+
     display()
   }
   function submit(query){
@@ -220,10 +219,6 @@ function gifChat(root,draft,run=false){
     return work(async()=>{
       examples.replaceChildren()
       input.value=""
-      if(draft.pendingSummary){
-        bubble(draft.pendingSummary)
-        draft.pendingSummary=null
-      }
       draft.last=query
       const take=latest()
       const history=log.slice(-10).map(m=>(m.mine?"User: ":"Editor: ")+m.text.slice(0,600))
@@ -239,25 +234,14 @@ function gifChat(root,draft,run=false){
       const result=await api("chat"+(original?"/"+original.id:""),body)
       if(!alive())return
       if(result.separate&&original){draft.separate=true;resetSave()}
-      if(result.pin&&take?.blob){
-        draft.kept=take
-        say("I’ll keep that take in this chat. Save it before you leave.")
-      }
-      if(result.question)return say(result.question)
-      if(result.undo)return back()
-      if(result.reply&&!result.cut)say(result.reply)
-      if(result.matches)return present(result.matches)
-      if(result.suggestions?.length)return suggestions(result.suggestions)
-      if(result.scene){
-        const pick=ready[result.scene-1]
-        if(!pick)return say("That scene isn’t in this list. Which one should I try?")
-        return choose({...pick,caption:pick.captions[0]||""})
-      }
+      if(result.undo){back();if(result.reply)say(result.reply);return}
+      if(result.reply&&!result.cut&&!result.matches)say(result.reply)
+      if(result.matches)return present(result.matches,result.reply)
       if(take&&result.cut){
         const cut=result.cut
         const text=cut.caption||cut.lines.map(l=>l.text).join(" / ")
-        await render({...take,cut},result.reply||(text?"Here’s the new take. “"+text+"”":"Here’s the clean loop."))
-      }else if(result.separate&&!result.reply)say("I’ll keep the original. What should we change?")
+        await render({...take,cut},result.reply||"")
+      }
     })
   }
   act(send,()=>submit(input.value.trim()))
@@ -275,16 +259,13 @@ function gifChat(root,draft,run=false){
     return edit(source.kind,source.source,original?.title||title,{...source,...cut},original||null,draft,blob)
   })
   for(const item of log)bubble(item.text,item.mine)
-  draft.pendingSummary=null
-  if(!service)bubble(original?"Chat is offline. Fine-tune manually is still available.":"Chat is offline. You can still find a clip in Library or import one from YouTube.")
-  if(!log.length&&service)say(original?"What should change? I can cut a shot, rewrite a line or give you caption ideas.":
-    "What’s the bit? Tell me what happened or describe a scene. I’ll find a clip and try a caption.")
-  if(!original&&log.length===1){
-    for(const example of (service?["IT won’t let me install packages","Kirk screaming Khan, but make it Patch!!!"]:[])){
-      button(examples,example,()=>{input.value=example;input.focus();controls()})
-    }
-    input.value=draft.query||""
+  if(!service){
+    const offline=document.createElement("p")
+    offline.className="chatStatus"
+    offline.textContent="Chat is offline. Library and manual controls are available."
+    reply.append(offline)
   }
+  if(!original&&!log.length)input.value=draft.query||""
   if(draft.results)options(draft.results)
   display()
   controls()

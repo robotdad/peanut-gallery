@@ -39,3 +39,5 @@ python3 -I -B -c 'import runpy,os; test=runpy.run_path("check.py"); os.setgroups
 ~~~
 
 Check the HTTPS root redirects anonymous visitors to /login. The gallery and update APIs should reject unsigned requests. Verify member sign-in, administrator controls, private save and family sharing with test accounts in a separate instance. Never put a real recovery code or password in a log.
+
+The login page defaults to NAS password sign-in. Passkey controls are disabled. A host operator can opt in after verifying their browser and HTTPS origin by changing the login page passkeys meta tag to enabled. Existing registered keys and device sessions are preserved.

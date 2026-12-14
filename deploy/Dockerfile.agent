@@ -1,0 +1,9 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends git && apt-get clean
+RUN pip install --no-cache-dir uv==0.9.24 \
+    "amplifier-core==2.0.2" \
+    "amplifier-foundation @ git+https://github.com/microsoft/amplifier-foundation@5413c54406f93d0da302e33fca843ddca1fd29af" \
+    "amplifier-agent @ git+https://github.com/microsoft/amplifier-agent@530bb7d8527b45a8d422ed42fc9580a97ffabcb1"
+USER 20204:20202
