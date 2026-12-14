@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 
 WORKER = Path("/run/app/editor/editor.sock")
+CODEX_MODEL = os.environ.get("TROOP_CODEX_MODEL") or "gpt-6-luna"
 
 
 class Pitch(BaseModel):
@@ -65,7 +66,8 @@ def codex_brief(query, instruction=PROMPT, schema=Brief):
         raise RuntimeError("Codex unavailable")
     with tempfile.TemporaryDirectory(prefix="gallery-idea-") as workspace:
         result = Path(workspace) / "pitch.json"
-        args = [program, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+        args = [program, "exec", "--model", CODEX_MODEL, "--ephemeral",
+                "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
                 "--sandbox", "read-only", "-c", 'forced_login_method="chatgpt"', "-c", 'web_search="disabled"',
                 "-c", 'model_reasoning_effort="low"', "--color", "never", "-o", str(result)]
         for feature in ("shell_tool", "unified_exec", "plugins", "apps", "multi_agent",

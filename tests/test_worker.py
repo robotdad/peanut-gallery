@@ -21,6 +21,8 @@ class Worker(unittest.TestCase):
             cli.write_text("""#!/bin/sh
 set -eu
 if [ "$1" = login ]; then echo 'Logged in using ChatGPT'; exit; fi
+test "$2" = "--model"
+test "$3" = "gpt-6-luna"
 test -z "${OPENAI_API_KEY:-}"
 test -z "${CODEX_API_KEY:-}"
 while [ "$1" != -o ]; do shift; done
@@ -30,7 +32,7 @@ echo '{"reply":"Try this.","remove_shot":"car","shot_edge":"end"}' > "$2"
             cli.chmod(0o700)
             sock = root / "editor.sock"
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
-                       OPENAI_API_KEY="sentinel", CODEX_API_KEY="sentinel", EDITOR_TEST=str(sock))
+                       TROOP_CODEX_MODEL="", OPENAI_API_KEY="sentinel", CODEX_API_KEY="sentinel", EDITOR_TEST=str(sock))
             proc = subprocess.Popen([sys.executable, "-c",
                 'import os, ideas; ideas.WORKER=ideas.Path(os.environ["EDITOR_TEST"]); ideas.serve()'],
                 cwd=Path(ideas.__file__).parent, env=env)

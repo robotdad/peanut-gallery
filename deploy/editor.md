@@ -4,6 +4,8 @@ The web app looks for a Unix socket at `/run/app/editor/editor.sock`. This is th
 
 The host operator chooses whether to enable this integration. Every admitted gallery member can submit a GIF job and those jobs use the worker's allowance. Check that your account and plan permit the intended use. The worker requires a ChatGPT login and never falls back to an API key. Never distribute credentials, put them in the web container, or reuse a desktop auth cache.
 
+The editor and Windows launcher select `gpt-6-luna` with low reasoning effort explicitly. Set `TROOP_CODEX_MODEL` on the workstation or in the editor Compose environment to choose another model supported by the signed-in account. Restart the workstation app or recreate the editor container after changing it. An unsupported model fails the request without switching to the account default.
+
 ## Initial installation
 
 Use a verified Peanut Gallery image with worker support. Install [compose.editor.yaml](compose.editor.yaml) separately from the web stack. The host controls both the worker image and the CLI. The web updater cannot replace them. Use an independent Compose project so updates never recreate the editor.

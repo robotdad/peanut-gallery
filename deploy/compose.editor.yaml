@@ -16,6 +16,7 @@ services:
       - /tmp:size=128m,mode=1777
     environment:
       CODEX_HOME: /editor-home
+      TROOP_CODEX_MODEL: ${TROOP_CODEX_MODEL:-gpt-6-luna}
       HOME: /tmp
     volumes:
       - {type: bind, source: "${LOCAL:?Private host directory}/codex", target: /usr/local/bin/codex, read_only: true, bind: {create_host_path: false}}
