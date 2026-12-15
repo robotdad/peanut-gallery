@@ -411,6 +411,7 @@ function focusGif(i,hint="",ready){
     '<div class="manage"><button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button>'+
     (canRestore?'<button id="hide">'+hideLabel(i,scope)+'</button>':"")+
     (canDelete?'<button id="delete" class="delete">Delete</button>':"")+'</div>'+
+    (i.shared&&!i.hidden&&i.manage?'<small>Hide from family removes this GIF from the gallery. People who favorited it can still open it.'+(i.mine?' Make it private to remove family access.':'')+'</small>':"")+
     (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     (i.mine&&state.workstation&&!i.hidden?'<button id="placement" class="secondary">'+(i.mine_only?"Add to All GIFs":"Keep in Mine only")+'</button>':"")+
     (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family gallery</button>':"")+
@@ -495,7 +496,7 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
   if(mode==="Library"){
     source.innerHTML=''+
       '<label>Title or episode<input type="search" placeholder="What are we watching?" maxlength="150" id="query"></label>'+
-      '<button id="go" class="primary">'+icon("search")+'Find a scene</button><p id="resultHint" aria-live="polite"></p><div class="results"></div>'
+      '<button id="go" class="primary">'+icon("search")+'Find title</button><p id="resultHint" aria-live="polite"></p><div class="results"></div>'
     $("#query").value=(choice?.title||draft.query||"").slice(0,150)
     $("#query").onkeydown=e=>{if(e.key==="Enter")$("#go").click()}
     act($("#go"),async()=>{
