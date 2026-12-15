@@ -186,13 +186,13 @@ const previews=(canSend||canCopy)&&window.IntersectionObserver?new IntersectionO
   }
 },{rootMargin:"300px 0px"}):null
 
-const touch=matchMedia("(pointer: coarse)").matches
-const hold=touch?"Touch and hold the GIF":"Right-click the GIF"
-const copyHelp="Nothing was copied. "+(canSend?"Share the file or save it to attach.":"Save the GIF and attach the file to your post.")
-const sendHelp=hold+" for sharing options, or save the GIF and attach it in your messaging app."
+
+const copyHelp="Nothing was copied. "+(canSend?"Tap Send GIF to choose a messaging app.":"Download the GIF, then attach it to your message.")
+const sendHelp="Download the GIF, then open your conversation and attach it from Downloads."
 function bindTransfer(root,i,ready){
   const copy=root.querySelector(".copy")
-  const active=()=>root.isConnected&&(root!==inside || modal.open&&inside.contains(copy))
+  const transfer=root.querySelector(".transfer")
+  const active=()=>root.isConnected&&(root!==inside || modal.open&&transfer?.isConnected)
   const send=root.querySelector(".send")
   function hint(text,file){
     if(!active())return
@@ -211,16 +211,29 @@ function bindTransfer(root,i,ready){
     const payload={files:[file]}
     try{
       if(!navigator.canShare(payload))return hint(sendHelp)
-      await navigator.share(payload)
+      const picker=navigator.share(payload)
+      const feedback=root===inside?$("#transferHint"):null
+      const prior=feedback?.textContent, hidden=feedback?.hidden
+      if(feedback){
+        feedback.hidden=false
+        feedback.textContent="Choose Messages or another app. You can also download the GIF and attach it yourself."
+      }
+      try{await picker}
+      finally{
+        if(feedback&&active()){
+          feedback.textContent=prior
+          feedback.hidden=hidden
+        }
+      }
     }catch(e){
       if(e.name==="AbortError")return
-      if(!existing && e.name==="NotAllowedError")return hint("Your GIF is ready. Tap Share to choose an app.",file)
+      if(!existing && e.name==="NotAllowedError")return hint("Your GIF is ready. Tap Send GIF to choose an app.",file)
       hint(sendHelp)
     }
   })
   const saveVideo=root.querySelector(".saveVideo")
   if(saveVideo)act(saveVideo,async()=>{
-    copy.disabled=true
+    if(copy)copy.disabled=true
     hint("Preparing a silent MP4…")
     try{
       const response=await api("video/"+i.id,{},true)
@@ -234,9 +247,9 @@ function bindTransfer(root,i,ready){
       setTimeout(()=>URL.revokeObjectURL(link.href),60000)
       hint("Downloading "+link.download)
     }catch(e){hint(e.message)}
-    finally{copy.disabled=false}
+    finally{if(copy)copy.disabled=false}
   })
-  act(copy,async()=>{
+  if(copy)act(copy,async()=>{
     if(state.file_copy){
       if(saveVideo)saveVideo.disabled=true
       try{
@@ -318,7 +331,7 @@ function draw(){
       '<div class="meta"><div class="credit"><button class="title">'+title+'</button>'+credit+'</div>'+
       '<button class="icon heart" title="Favorite" aria-label="Favorite '+title+'" aria-pressed="'+i.favorite+'">'+icon("heart")+'</button>'+
       '<button class="icon copy" title="Copy" aria-label="Copy '+title+'">'+icon("copy")+'</button>'+
-      '<button class="icon send" title="Share GIF" aria-label="Share '+title+'">'+icon("share")+'</button></div>'
+      '<button class="icon send" title="Send GIF" aria-label="Send '+title+'">'+icon("share")+'<span class="sendLabel">Send</span></button></div>'
     bindTransfer(tile,i)
     if(i.example)act(tile.querySelector(".film"),()=>{tab="all";$("#search").value=i.by;draw()})
     const img=tile.querySelector("img")
@@ -383,25 +396,24 @@ function focusGif(i,hint="",ready){
   const canDelete=i.mine&&!i.shared||tab==="review"&&i.review
   const scope=hideScope(i)
   const canRestore=!i.archived||i.manage
-  const actions=state.file_copy?
-    '<button class="primary copy">'+icon("copy")+'Copy</button>'+
-    (canSend?'<button class="secondary send">'+icon("share")+'Share…</button>':""):
-    '<button class="primary send">'+icon("share")+'Share</button>'+
-    '<button class="secondary copy">'+icon("copy")+'Copy</button>'
+  const copyButton=state.file_copy||canCopy?'<button class="copy '+(state.file_copy?'primary':'secondary')+'">'+icon("copy")+'Copy</button>':""
+  const sendButton=canSend?'<button class="send '+(state.file_copy?'secondary':'primary')+'">'+icon("share")+'Send GIF…</button>':""
+  const download='<a class="btn '+(canSend||state.file_copy?'secondary':'primary')+'" href="/g/'+i.id+'?download=true" download>'+icon("download")+'Download GIF</a>'
+  const actions=(state.file_copy?copyButton+sendButton:sendButton+copyButton)+download
   show(i.title,'<div class="stack"><img class="big" src="/g/'+i.id+'" alt="'+esc(i.title)+'"><p>'+
-    (i.example?esc(i.by):state.workstation?(i.mine_only?"Mine only":"Made here"):(i.shared?"Shared with the family":"Private")+" · "+esc(i.by))+
+    (i.example?esc(i.by):state.workstation?(i.mine_only?"Mine only":"Made here"):(i.shared?"In the family gallery":"Only you can see this")+" · "+esc(i.by))+
     (i.protected?" · Kept in Favorites":i.hidden?" · Hidden":"")+'</p>'+
+    (!hint&&!canSend&&!state.file_copy?'<small>To text this GIF, download it and attach it to your message.</small>':"")+
     '<p id="transferHint" role="status" '+(hint?"":"hidden")+'>'+esc(hint)+'</p>'+
     '<div class="transfer">'+actions+
-    '<a class="secondary btn" href="/g/'+i.id+'?download=true" download aria-label="Download GIF">'+icon("download")+'Save GIF</a>'+
-    '<button class="secondary saveVideo">'+icon("download")+'Save MP4</button></div>'+
-    '<div class="manage"><button id="remix" class="secondary">'+icon("edit")+'Make a version</button>'+
+    '<button class="secondary saveVideo">'+icon("download")+'Download video</button></div>'+
+    (i.mine&&!state.workstation&&!i.hidden?'<button id="visibility" class="secondary">'+icon(i.shared?"lock":"family")+(i.shared?"Make private":"Add to family gallery")+'</button>':"")+
+    '<div class="manage"><button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button>'+
     (canRestore?'<button id="hide">'+hideLabel(i,scope)+'</button>':"")+
     (canDelete?'<button id="delete" class="delete">Delete</button>':"")+'</div>'+
     (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     (i.mine&&state.workstation&&!i.hidden?'<button id="placement" class="secondary">'+(i.mine_only?"Add to All GIFs":"Keep in Mine only")+'</button>':"")+
-    (i.mine&&!state.workstation&&!i.hidden?'<button id="visibility" class="secondary">'+icon(i.shared?"lock":"family")+(i.shared?"Make private":"Share with family")+'</button>':"")+
-    (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family</button>':"")+
+    (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family gallery</button>':"")+
     '</div>',"focus")
   const file=ready||prepared.get(i.id)?.file
   bindTransfer(inside,i,file)
@@ -417,10 +429,14 @@ function focusGif(i,hint="",ready){
   if($("#archive"))act($("#archive"),()=>setHidden(i,"gallery"))
   if($("#delete"))act($("#delete"),()=>confirmDelete(i))
   if($("#visibility"))act($("#visibility"),async()=>{
+    const current=view
     await api("share/"+i.id,{enabled:!i.shared})
-    modal.close()
     await refresh()
-    message(i.shared?"Back to private":"Shared with family")
+    const updated=state.items.find(item=>item.id===i.id)
+    if(updated&&modal.open&&current===view){
+      focusGif(updated,updated.shared?"Added to the family gallery.":"Back to private.")
+      $("#visibility")?.focus({preventScroll:true})
+    }
   })
 }
 function account(join=state.first){
@@ -534,6 +550,11 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
     })
   }
   if(choice)showChoice(source,choice,mode)
+  const back=document.createElement("button")
+  back.className="backToChat"
+  back.textContent="← Back to chat"
+  act(back,()=>maker("Idea",draft))
+  source.prepend(back)
 }
 function seconds(text){
   const parts=text.trim().split(":")
@@ -555,13 +576,13 @@ function nextTitle(label){
 }
 function saveOptions(){
   return '<div class="savePanel"><div id="saveChoice"><div class="saveRow">'+
-    '<button class="primary" id="save"></button><button class="secondary" id="saveNew">Save as new…</button></div>'+
+    '<button class="primary" id="save"></button><button class="secondary" id="saveNew">Keep both…</button></div>'+
     '<small id="saveNote"></small></div>'+
     '<div id="audience" hidden role="group" aria-labelledby="audienceQuestion">'+
-    '<strong id="audienceQuestion">'+(state.workstation?"Add this GIF to All GIFs?":"Add this GIF to the family library?")+'</strong>'+
-    '<div class="saveRow"><button class="primary" id="savePrivate">'+(state.workstation?"Keep in Mine":icon("lock")+"Keep private")+'</button>'+
-    '<button class="secondary" id="saveLibrary">'+(state.workstation?"Add to All GIFs":icon("family")+"Add to family")+'</button>'+
-    '<button id="cancelSave">Cancel</button></div></div></div>'
+    '<strong id="audienceQuestion">'+(state.workstation?"Add this GIF to All GIFs?":"Who can see this GIF in Peanut Gallery?")+'</strong>'+
+    '<div class="saveRow"><button class="primary" id="savePrivate">'+(state.workstation?"Keep in Mine":icon("lock")+"Only me")+'</button>'+
+    '<button class="secondary" id="saveLibrary">'+(state.workstation?"Add to All GIFs":icon("family")+"My family")+'</button>'+
+    '<button id="cancelSave">Back</button></div></div></div>'
 }
 function bindSaving(original,draft,commit){
   const save=$("#save"), copy=$("#saveNew"), note=$("#saveNote")
@@ -577,7 +598,7 @@ function bindSaving(original,draft,commit){
     const personal=!state.workstation&&(!original.mine&&!original.example||!original.manage)
     const visibility=state.workstation?(original.mine_only?"Stays in Mine":"Stays in All GIFs"):
       original.shared?"Stays shared with family":"Stays private"
-    note.textContent=adjust?visibility+(original.hidden?"":personal?" · Hides the previous GIF for you":" · Hides the previous GIF"):
+    note.textContent=adjust?visibility+(original.hidden?"":personal?". The old version is hidden only for you.":". Find the old version in Hidden."):
       "Keeps the original too."
   }
   function ask(){
@@ -604,7 +625,10 @@ async function saveGif(payload){
     tab="mine";$("#search").value="";$("#sort").value="new"
   }
   await refresh()
-  if(view===current)focusGif(state.items.find(i=>i.id===result.id))
+  if(view===current){
+    const saved=state.items.find(i=>i.id===result.id)
+    if(saved)focusGif(saved,state.workstation?"GIF saved.":saved.shared?"Saved to the family gallery.":"Saved. Only you can see this GIF in the gallery.")
+  }
 }
 async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=null){
   const version=view
@@ -614,7 +638,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
   const ordered=[...tracks,...data.tracks.filter(x=>x.kind!=="text")]
   const duration=Math.floor(data.duration*1000)/1000
   const provider=state.provider==="gemini"?"Gemini":"ChatGPT"
-  show(original?"Make a version":"Make a GIF",(draft?'<button class="secondary" id="backIdeas">← Back to chat</button>':"")+'<div class="editor"><div class="stack"><p>'+esc(label)+' · '+stamp(duration)+'</p>'+
+  show(original?"Edit GIF":"Make a GIF",(draft?'<button class="secondary" id="backIdeas">← Back to chat</button>':"")+'<div class="editor"><div class="stack"><p>'+esc(label)+' · '+stamp(duration)+'</p>'+
     '<div class="preview"><img hidden id="sample" alt="Preview of your cut"><p id="pending">Preview your cut here</p></div>'+
     '<div class="line"><label>Start<input id="start" value="0:00"></label><label>End<input id="end" value="'+stamp(Math.min(duration,3))+'"></label></div>'+
     '<div class="line"><button class="secondary" id="earlier">− 1 sec</button><button class="secondary" id="later">+ 1 sec</button><button class="primary" id="preview">Preview</button></div>'+
@@ -625,7 +649,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     '<details><summary>Find a moment</summary><div class="stack">'+
     '<p>Try “at 1:24”, “2 seconds later”'+(tracks.length?' or a line from the subtitles.':'. This file has no searchable text captions.')+'</p>'+
     '<div id="thread" aria-live="polite"></div><input aria-label="Moment clue" id="clue" maxlength="600" placeholder="Where’s the good bit?">'+
-    '<button id="ask" class="secondary">Find in subtitles</button>'+
+    '<button id="ask" class="secondary">Find moment</button>'+
     (state.provider&&kind!=="gif"?'<p>Search uses the title, your clue and relevant subtitles with '+provider+'.</p><label class="check"><input type="checkbox" id="frames">Also allow up to 12 still frames</label><button id="smart" class="primary">Find scene</button>':"")+
     '</div></details><label>GIF name<input maxlength="70" value="'+esc(label.slice(0,70))+'" id="title"></label>'+
     '<label class="check"><input type="checkbox" id="timed">Time each line of dialogue</label>'+
@@ -747,7 +771,10 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
       track:$("#track")?.value||null,position:$("#position").value,subtitles:!timed&&!!$("#subtitles")?.checked}
     const pending=$("#pending"), rev=revision
     busy=true
-    pending.textContent=save?"Saving your GIF…":"Rendering preview…"
+    const saveButton=document.activeElement?.closest(".savePanel button")
+    const previousContent=saveButton?Array.from(saveButton.childNodes):[]
+    if(save&&saveButton)saveButton.textContent="Saving…"
+    pending.textContent=save?"Saving your GIF…":"Making your preview…"
     pending.hidden=false
     if(!save)pending.closest(".preview").scrollIntoView({block:"nearest"})
     const controls=$$(".editor button,.editor input,.editor select,.editor textarea")
@@ -770,7 +797,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
           (payload.subtitles?" · Subtitles: "+result.headers.get("X-Captions"):"")
       }
     }catch(e){pending.textContent="Try again";throw e}
-    finally{busy=false;controls.forEach(el=>el.disabled=false)}
+    finally{busy=false;controls.forEach(el=>el.disabled=false);if(save&&saveButton)saveButton.replaceChildren(...previousContent)}
   }
   act($("#preview"),()=>produce(false))
   act($("#checkEdit"),()=>produce(false))

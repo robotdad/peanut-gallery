@@ -1,7 +1,7 @@
 "use strict"
 
 function makeVersion(original,draft={original}){
-  show("Make a version",'<div id="source"></div>',"conversation")
+  show("Edit GIF",'<div id="source"></div>',"conversation")
   return gifChat($("#source"),draft)
 }
 
@@ -15,7 +15,7 @@ function gifChat(root,draft,run=false){
   root.innerHTML='<div class="chatFeed" role="log" aria-label="GIF conversation">'+
     '<div id="messages"></div><div id="examples"></div><div id="pitches"></div>'+
     '<div id="currentTake" hidden><div class="take"><small id="takeName"></small>'+
-    '<button id="manual">Fine-tune manually</button><button id="undo" hidden>Undo</button></div>'+
+    '<button id="manual">Adjust timing or text</button><button id="undo" hidden>Undo</button></div>'+
     '<small hidden class="cutNote">The original lettering is baked in. I can trim this GIF or add a caption.</small>'+
     '<div class="preview"><img id="sample" alt="Current GIF"></div></div>'+
     '<div id="reply"></div><p id="editProgress" role="status" hidden></p></div>'+
@@ -59,7 +59,7 @@ function gifChat(root,draft,run=false){
     progress.textContent=text
     if(text)bottom()
   }
-  const kept=button($("#currentTake .take"),"Kept take",()=>{
+  const kept=button($("#currentTake .take"),"Previous preview",()=>{
     takes.push(draft.kept)
     draft.unresolved=null
     display()
@@ -263,6 +263,7 @@ function gifChat(root,draft,run=false){
     offline.textContent="Chat is unavailable right now."
     reply.append(offline)
   }
+  if(!service&&!original)$(".sourceOptions").open=true
   if(!original)act($("#attachClip"),()=>maker("YouTube",draft))
   if(!original)act($("#findTitle"),()=>maker("Library",draft))
   if(!original&&!log.length)input.value=draft.query||""
@@ -274,6 +275,7 @@ function gifChat(root,draft,run=false){
     input.disabled=!service
     const source=await api("remix/"+original.id,{})
     if(!alive())return
+    if(!service)return edit(source.kind,source.source,original.title,source,original)
     const {start,end,caption,position,lines,subtitles}=source
     takes.push({cut:{start,end,caption,position,lines,subtitles},source,title:nextTitle(original.title),label:original.title})
     display()

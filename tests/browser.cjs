@@ -118,6 +118,17 @@ async function run(){
       if(edit.lines?.length)edit.lines[0]={...cut.lines[0],...edit.lines[0]}
       return route.fulfill({json:{separate,reply:edit.caption||edit.lines?.[0]?.text||"Moved the caption.",cut:{...cut,...edit}}})
     })
+    if(!workstation){
+      await p.addInitScript(()=>{
+        Object.defineProperties(navigator,{
+          canShare:{value:({files})=>files?.length===1 && files[0].type==="image/gif"},
+          share:{value:async({files})=>{
+            window.messageAttachment={name:files[0].name,type:files[0].type,
+              bytes:Array.from(new Uint8Array(await files[0].arrayBuffer()))}
+          }}
+        })
+      })
+    }
     await p.goto(root,{waitUntil:"networkidle"})
     if(workstation){
       if((await (await p.request.get(root+"/api/gallery")).json()).file_copy){
@@ -225,7 +236,7 @@ async function run(){
       await p.waitForSelector("#saveNew")
       assert.equal(await p.inputValue(".words"),"Tea?")
       assert.equal(await p.inputValue("#position"),"bottom")
-      assert.match(await p.innerText("#saveNote"),/Hides the previous/)
+      assert.match(await p.innerText("#saveNote"),/old version in Hidden/)
       await p.fill("#start","0:00.2")
       await p.fill("#end","0:01.7")
       await p.fill(".words","Tea please")
@@ -342,7 +353,7 @@ async function run(){
     await p.click("#preview")
     await p.waitForSelector("#sample:visible")
     await p.screenshot({path:dir+"/mobile-editor.png"})
-    await p.setViewportSize({width:1360,height:950})
+    await p.setViewportSize({width:390,height:844})
     await p.fill("#title","Caught! It’s you.")
     await p.fill("#caption","WHO ATE MY FRIES?")
     await p.click("summary")
@@ -357,8 +368,9 @@ async function run(){
     await p.waitForSelector("#savePrivate:focus")
     await p.click("#savePrivate")
     await p.waitForSelector("#visibility")
+    assert.match(await p.innerText("#transferHint"),/Saved. Only you/)
     const resource=await p.getAttribute(".big","src")
-    const q=await b.newPage()
+    const q=await b.newPage({viewport:{width:375,height:667},hasTouch:true})
     await q.goto(root)
     await q.click("#account")
     await q.click("#switch")
@@ -369,17 +381,29 @@ async function run(){
     await q.locator("#account:not(.guest)").waitFor()
     async function status(){return (await q.request.get(root+resource)).status()}
     assert.equal(await status(),404)
+    await p.getByRole("button",{name:"Send GIF…",exact:true}).click()
+    await p.waitForFunction(()=>window.messageAttachment)
+    const attachment=await p.evaluate(()=>window.messageAttachment)
+    assert.equal(attachment.type,"image/gif")
+    assert.ok(attachment.name.endsWith(".gif"))
+    assert.deepEqual(Buffer.from(attachment.bytes),await (await p.request.get(root+resource)).body())
+    assert.equal(await status(),404,"Sending a file must preserve gallery privacy")
+    const download=p.waitForEvent("download")
+    await p.getByRole("link",{name:"Download GIF",exact:true}).click()
+    const file=await download
+    assert.ok(file.suggestedFilename().endsWith(".gif"))
+    assert.deepEqual(fs.readFileSync(await file.path()),Buffer.from(attachment.bytes))
     await p.click("#visibility")
-    await p.waitForSelector("#notice")
+    await p.getByText("Added to the family gallery.",{exact:true}).waitFor()
     assert.equal(await status(),200)
     await q.reload()
     await q.click("[data-tab=family]")
     await q.click(".heart")
     await q.click("[data-tab=favorites]")
     await q.getByText("Caught!").waitFor()
-    await p.click(".tile")
     await p.click("#visibility")
-    await p.getByText("Back to private").waitFor()
+    await p.getByText("Back to private.").waitFor()
+    await p.click(".close")
     assert.equal(await status(),404)
     await q.reload()
     await q.click("[data-tab=favorites]")
@@ -405,8 +429,7 @@ async function run(){
     assert.equal(await status(),404)
     assert.equal((await q.request.get(root+await p.getAttribute(".big","src"))).status(),404)
     await p.click("#visibility")
-    await p.waitForSelector("#notice")
-    await p.click(".tile")
+    await p.getByText("Added to the family gallery.",{exact:true}).waitFor()
     await p.click("#remix")
     await p.fill("#instruction",'Keep both, caption it "Drive thru"')
     await p.click("#revise")
@@ -428,6 +451,11 @@ async function run(){
     await q.reload()
     await q.click("[data-tab=family]")
     assert.equal(await q.locator("article").count(),1)
+    // The second member has no chat provider in this fixture.
+    await q.click(".tile")
+    await q.click("#remix")
+    await q.waitForSelector("#caption")
+    assert.equal(await q.inputValue("#caption"),"Drive through")
     await Promise.all([p.waitForLoadState("networkidle"), q.waitForLoadState("networkidle")])
     await Promise.all([p.context().close(),q.context().close()])
     assert.deepEqual(errors,[])
