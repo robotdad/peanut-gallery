@@ -19,7 +19,9 @@ function gifChat(root,draft,run=false){
     '<small hidden class="cutNote">The original lettering is baked in. I can trim this GIF or add a caption.</small>'+
     '<div class="preview"><img id="sample" alt="Current GIF"></div></div>'+
     '<div id="reply"></div><p id="editProgress" role="status" hidden></p></div>'+
-    '<div class="composer"><div class="writeMessage">'+
+    '<div class="composer">'+
+    (!original&&service&&!log.length?'<h2 class="intro">What’s the bit?</h2>':"")+
+    '<div class="writeMessage">'+
     '<textarea rows="2" maxlength="600" enterkeyhint="send" aria-label="Message Peanut Gallery" id="'+(original?"instruction":"idea")+'"></textarea>'+
     '<button class="primary" aria-label="Send message" id="'+(original?"revise":"pitch")+'">'+icon("send")+'</button></div>'+
     '<div id="keepTake" hidden>'+saveOptions()+'</div>'+
@@ -42,6 +44,7 @@ function gifChat(root,draft,run=false){
     target.append(msg)
   }
   function say(text,mine=false){
+    root.querySelector(".intro")?.remove()
     log.push({text,mine})
     bubble(text,mine)
     bottom()
@@ -74,7 +77,7 @@ function gifChat(root,draft,run=false){
     undo.hidden=takes.length<2
     kept.hidden=!draft.kept||latest()===draft.kept
     input.disabled=send.disabled=busy||!service
-    input.placeholder=!service?"Chat offline":latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"Describe the GIF you want…"
+    input.placeholder=!service?"Chat offline":latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"A line you remember, a scene, or a joke…"
   }
   async function work(fn){
     if(busy)return

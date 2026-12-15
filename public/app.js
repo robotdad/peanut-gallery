@@ -399,23 +399,24 @@ function focusGif(i,hint="",ready){
   const copyButton=state.file_copy||canCopy?'<button class="copy '+(state.file_copy?'primary':'secondary')+'">'+icon("copy")+'Copy</button>':""
   const sendButton=canSend?'<button class="send '+(state.file_copy?'secondary':'primary')+'">'+icon("share")+'Send GIF…</button>':""
   const download='<a class="btn '+(canSend||state.file_copy?'secondary':'primary')+'" href="/g/'+i.id+'?download=true" download>'+icon("download")+'Download GIF</a>'
-  const actions=(state.file_copy?copyButton+sendButton:sendButton+copyButton)+download
+  const primary=state.file_copy?copyButton:sendButton||download
+  const alternatives=[copyButton,sendButton,download].filter(action=>action!==primary).join("")
   show(i.title,'<div class="stack"><img class="big" src="/g/'+i.id+'" alt="'+esc(i.title)+'"><p>'+
     (i.example?esc(i.by):state.workstation?(i.mine_only?"Mine only":"Made here"):(i.shared?"In the family gallery":"Only you can see this")+" · "+esc(i.by))+
     (i.protected?" · Kept in Favorites":i.hidden?" · Hidden":"")+'</p>'+
     (!hint&&!canSend&&!state.file_copy?'<small>To text this GIF, download it and attach it to your message.</small>':"")+
     '<p id="transferHint" role="status" '+(hint?"":"hidden")+'>'+esc(hint)+'</p>'+
-    '<div class="transfer">'+actions+
-    '<button class="secondary saveVideo">'+icon("download")+'Download video</button></div>'+
+    '<div class="transfer">'+primary+'<button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button></div>'+
+    (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
+    '<details class="moreActions" '+(i.hidden||hint===sendHelp||hint===copyHelp?"open":"")+'><summary>More options</summary><div class="manage">'+alternatives+
+    '<button class="secondary saveVideo">'+icon("download")+'Download video</button>'+
     (i.mine&&!state.workstation&&!i.hidden?'<button id="visibility" class="secondary">'+icon(i.shared?"lock":"family")+(i.shared?"Make private":"Add to family gallery")+'</button>':"")+
-    '<div class="manage"><button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button>'+
     (canRestore?'<button id="hide">'+hideLabel(i,scope)+'</button>':"")+
     (canDelete?'<button id="delete" class="delete">Delete</button>':"")+'</div>'+
     (i.shared&&!i.hidden&&i.manage?'<small>Hide from family removes this GIF from the gallery. People who favorited it can still open it.'+(i.mine?' Make it private to remove family access.':'')+'</small>':"")+
-    (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     (i.mine&&state.workstation&&!i.hidden?'<button id="placement" class="secondary">'+(i.mine_only?"Add to All GIFs":"Keep in Mine only")+'</button>':"")+
     (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family gallery</button>':"")+
-    '</div>',"focus")
+    '</details></div>',"focus")
   const file=ready||prepared.get(i.id)?.file
   bindTransfer(inside,i,file)
   act($("#remix"),()=>makeVersion(i))
@@ -436,6 +437,7 @@ function focusGif(i,hint="",ready){
     const updated=state.items.find(item=>item.id===i.id)
     if(updated&&modal.open&&current===view){
       focusGif(updated,updated.shared?"Added to the family gallery.":"Back to private.")
+      $(".moreActions").open=true
       $("#visibility")?.focus({preventScroll:true})
     }
   })
@@ -890,4 +892,19 @@ window.addEventListener("pageshow",async()=>{
 })
 document.addEventListener("visibilitychange",()=>{
   if(!document.hidden&&studio.hidden&&!modal.open)refresh().catch(e=>message(e.message))
+})
+
+const viewOptions=$(".viewOptions"), motion=$("#motion")
+const narrowGallery=matchMedia("(max-width:590px)")
+function placeMotion(){
+  if(narrowGallery.matches)$(".viewMenu").prepend(motion)
+  else viewOptions.before(motion)
+}
+placeMotion()
+narrowGallery.addEventListener("change",placeMotion)
+document.addEventListener("click",event=>{
+  if(!viewOptions.contains(event.target))viewOptions.open=false
+})
+viewOptions.addEventListener("keydown",event=>{
+  if(event.key==="Escape"){viewOptions.open=false;viewOptions.querySelector("summary").focus()}
 })

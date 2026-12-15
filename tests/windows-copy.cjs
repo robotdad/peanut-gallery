@@ -89,6 +89,7 @@ async function check(){
     await checkPaste()
     await p.bringToFront()
     const download=p.waitForEvent("download")
+    await openOptions(p)
     await p.click(".saveVideo")
     const saved=await download
     assert.equal(saved.suggestedFilename(),"Clipboard test.mp4")
@@ -100,3 +101,9 @@ async function check(){
   }
 }
 check().catch(error=>{console.error(error);process.exitCode=1})
+
+async function openOptions(page){
+  const summary=page.locator(".moreActions summary")
+  await summary.waitFor()
+  if(!await summary.evaluate(el=>el.parentElement.open))await summary.click()
+}

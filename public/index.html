@@ -30,11 +30,13 @@
     </nav>
     <div class="tools">
       <button id="motion"></button>
+      <details class="viewOptions"><summary>View</summary><div class="viewMenu">
       <label class="sort"><span data-icon="sort"></span><select aria-label="Sort GIFs" id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">A – Z</option></select><span data-icon="down"></span></label>
       <label class="appearance" title="Appearance">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
         <select id="theme" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </label>
+      </div></details>
     </div>
   </div>
   <aside id="shelf" hidden><div><strong id="shelfTitle"></strong><p id="shelfText"></p></div><button id="review" class="secondary"></button></aside>

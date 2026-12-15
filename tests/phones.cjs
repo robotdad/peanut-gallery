@@ -109,6 +109,7 @@ module.exports=async function phones(browser,root,temp){
         })
         await p.goBack()
         await p.tap(".tile")
+        await openOptions(p)
         await p.tap("#hide")
         await p.tap("[data-tab=hidden]")
         await fits("hidden")
@@ -116,6 +117,7 @@ module.exports=async function phones(browser,root,temp){
         await p.tap(".tile")
         await p.waitForSelector("#delete")
         await fits("review")
+        await openOptions(p)
         await p.tap("#hide")
         await p.waitForSelector(".empty")
         await p.tap("[data-tab=all]")
@@ -147,4 +149,10 @@ module.exports=async function phones(browser,root,temp){
       }finally{await p.context().close()}
     }
   }
+}
+
+async function openOptions(page){
+  const summary=page.locator(".moreActions summary")
+  await summary.waitFor()
+  if(!await summary.evaluate(el=>el.parentElement.open))await summary.click()
 }
