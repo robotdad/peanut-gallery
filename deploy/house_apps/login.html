@@ -1,11 +1,10 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="passkeys" content="disabled">
 <title>Welcome back · @TITLE@</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#223a32,#101313 68%);min-height:100svh;display:grid;place-items:center;color:#efeadb;font:16px/1.5 system-ui}main{width:min(390px,88vw);padding:36px 0}small{color:#a5d7c2;letter-spacing:.18em}h1{font:36px Georgia;margin:15px 0}p,span{color:#c8c7bd}input,button{display:block;width:100%;border-radius:7px;padding:13px;font:inherit;margin:6px 0 16px;color:inherit;background:#111b19;border:1px solid #676653}input:focus,button:focus-visible{outline:2px solid #a5d7c2}input[type=checkbox]{display:inline;width:auto;accent-color:#edc485;margin-right:8px}button{background:#edc485;color:#221914;cursor:pointer;font-weight:600}button:disabled{opacity:.6}button.alt{background:transparent;color:#f2ddb0}button.text{color:#a5d7c2;background:none;border:0;text-align:left;font-weight:400;padding:4px 0;margin-bottom:6px}svg{display:block;margin-bottom:16px;color:#d9ad6f}#status{color:#efc99d}#keys p{border-top:1px solid #49534d;padding-top:14px}#keys button{width:auto;font-size:14px}label,span{font-size:15px}code{color:#edc485}[hidden]{display:none!important}
-</style>
+@HOUSE_THEME@
+<body class="login-page">
 <main>
-<small>@TITLE@</small>
+<div class="brand">@BRAND_MARK@<span>@TITLE@</span></div>
 <h1>Welcome back</h1>
 <form id="login" hidden method="post">
 <button type="button" id="passkey">Sign in with a passkey</button>
@@ -151,4 +150,4 @@ run(async()=>{
   else studio()
  }catch(e){showLogin();throw e}
 })
-</script></html>
+</script></body></html>

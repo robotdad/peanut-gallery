@@ -1,22 +1,16 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Updates · @TITLE@</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 90% 0,#203932,transparent 45%),#101514;color:#eee9da;font:16px/1.55 system-ui;min-height:100vh}
-main{max-width:780px;padding:36px 5vw 60px;margin:auto}header,footer,nav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}a,small{color:#9cdac4}a{text-underline-offset:5px}small{letter-spacing:.16em;font-size:12px}
-h1,h2{font:normal clamp(34px,6vw,54px) Georgia;margin:.6em 0 .2em}h2{font-size:26px}section,footer{border-top:1px solid #45514b;padding:16px 0;margin-top:24px}
-button,select{font:inherit;padding:10px 16px;background:#151f1d;color:#f6d29a;border:1px solid #96774c;border-radius:7px;cursor:pointer}button.primary{background:#f4cc91;color:#20201c}button:disabled{opacity:.6}button:focus-visible,select:focus-visible{outline:2px solid #afe4ce}
-p,time,li{color:#bdc9c3}li{padding:9px 0;list-style:none;border-bottom:1px solid #283432}time{display:inline-block;min-width:200px;color:#8eb3a3;font-size:14px}ul{padding:0}#notes{white-space:pre-wrap;overflow-wrap:anywhere}#message,#phase{color:#f4cc91}svg{float:right;margin:20px 0 0 8px;width:20%;color:#cba66b}strong{font-weight:500;color:#f3e4c9}
-</style>
+@HOUSE_THEME@
+<body class="updates-page">
 <main>
-<header><a href="/">← @TITLE@</a><small>ADMINISTRATION</small></header>
-<svg viewBox="-52 -52 104 104" fill="none" stroke="currentColor" stroke-width=".8" aria-hidden="true"><circle r="50"/><circle r="43"/><path d="M0-49 42 24H-42ZM0 49 42-24H-42Z"/><circle r="24"/><path d="M0-24 24 0 0 24-24 0Z"/></svg>
+<header><a class="brand" href="/">@BRAND_MARK@<span>@TITLE@</span></a><a href="/">← Gallery</a></header>
 <h1>Updates</h1><p id="message" role="status">Checking access…</p>
 <button id="signin" class="primary" hidden>Sign in</button>
 <div id="details" hidden>
 <p id="phase"></p><p>Installed <strong id="installed"></strong> <a id="changelog" hidden target="_blank" rel="noopener noreferrer">Release notes ↗</a><br>Last checked <span id="checked"></span></p>
 <section><nav><h2>Release channel</h2><select id="channel" aria-label="Release channel"><option value="stable">Stable</option><option value="preview">Preview</option><option value="manual">Manual</option></select></nav>
-<p id="description"></p><p>Updates wait for experiments to finish. You may need to sign in again after a restart.</p>
+<p id="description"></p><p>Updates wait until the gallery is idle. You may need to sign in again after a restart.</p>
 <nav><button id="check">Check now</button><button id="install" class="primary" hidden>Install update</button></nav></section>
 <section id="release" hidden><h2 id="version"></h2><p id="notes"></p></section>
 <section><h2>History</h2><ul id="history"></ul></section>
@@ -92,4 +86,4 @@ $('install').onclick=()=>{if(confirm('Install the latest compatible release and 
 $('rollback').onclick=()=>{if(confirm('Restore the previous version and pause automatic updates?'))refresh('rollback')}
 refresh()
 setInterval(()=>{if(!document.hidden&&$('signin').hidden)refresh()},5000)
-</script></html>
+</script></body></html>

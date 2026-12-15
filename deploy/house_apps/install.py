@@ -56,6 +56,10 @@ def install(config):
         values[key]=value
     require(all(re.fullmatch(r"[A-Za-z0-9.:/ _-]+", str(v)) for v in values.values()), "Invalid template value")
 
+    mark = HERE.parents[1] / "public" / "mark.svg"
+    values["BRAND_MARK"] = mark.read_text(encoding="utf-8") if mark.is_file() else ""
+    values["HOUSE_THEME"] = (HERE / "house-theme.html").read_text(encoding="utf-8")
+
     def render(filename):
         return re.sub(r"@([A-Z_]+)@", lambda m:str(values[m[1]]),(HERE/filename).read_text())
 
