@@ -138,8 +138,14 @@ def scan(roots):
                         video = Video(kind, path, path.relative_to(base).parts[0] if depth else "")
                         index.videos.append(video)
                         entry = tracks.get(path.stem.casefold())
+                        # Optional supplemental captions live with gallery data.
+                        # Movie collections can stay mounted read-only.
+                        caption_base = real_base
                         if entry is None:
-                            continue
+                            caption_base = reels.DATA / "captions" / kind
+                            entry = caption_base / path.relative_to(base).with_suffix(".srt")
+                            if not entry.is_file():
+                                continue
                         try:
                             size = entry.stat(follow_symlinks=False).st_size
                         except OSError:
@@ -149,7 +155,7 @@ def scan(roots):
                             index.partial = True
                             continue
                         budget -= size
-                        tracks_to_read.append((video, pool.submit(read_track, Path(entry.path), real_base, size)))
+                        tracks_to_read.append((video, pool.submit(read_track, Path(entry), caption_base, size)))
             index.partial |= bool(pending)
             for video, future in tracks_to_read:
                 lines = future.result()

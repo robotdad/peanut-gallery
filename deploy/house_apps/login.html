@@ -4,17 +4,17 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#223a32,#101313 68%);min-height:100svh;display:grid;place-items:center;color:#efeadb;font:16px/1.5 system-ui}main{width:min(390px,88vw);padding:36px 0}small{color:#a5d7c2;letter-spacing:.18em}h1{font:36px Georgia;margin:15px 0}p,span{color:#c8c7bd}input,button{display:block;width:100%;border-radius:7px;padding:13px;font:inherit;margin:6px 0 16px;color:inherit;background:#111b19;border:1px solid #676653}input:focus,button:focus-visible{outline:2px solid #a5d7c2}input[type=checkbox]{display:inline;width:auto;accent-color:#edc485;margin-right:8px}button{background:#edc485;color:#221914;cursor:pointer;font-weight:600}button:disabled{opacity:.6}button.alt{background:transparent;color:#f2ddb0}button.text{color:#a5d7c2;background:none;border:0;text-align:left;font-weight:400;padding:4px 0;margin-bottom:6px}svg{display:block;margin-bottom:16px;color:#d9ad6f}#status{color:#efc99d}#keys p{border-top:1px solid #49534d;padding-top:14px}#keys button{width:auto;font-size:14px}label,span{font-size:15px}code{color:#edc485}[hidden]{display:none!important}
 </style>
-<main><svg width="55" viewBox="0 0 48 48" fill="none" stroke="currentColor"><path d="M4 19h40M6 20a18 18 0 0036 0M10 19l14 24 14-24M10 37L24 9l14 28zM24 3v42M18 9h12"/><circle cx="24" cy="22" r="14"/></svg>
+<main>
 <small>@TITLE@</small>
 <h1>Welcome back</h1>
 <form id="login" hidden method="post">
-<label><input type="checkbox" id="remember">Remember this device for 30 days</label>
 <button type="button" id="passkey">Sign in with a passkey</button>
-<label>Username<input name="account" autocomplete="username webauthn" maxlength="48" autocapitalize="none" spellcheck="false" required></label>
+<label>User<input name="account" autocomplete="username" maxlength="48" autocapitalize="none" spellcheck="false" required></label>
 <label id="password">Password<input name="password" autocomplete="current-password" type="password" maxlength="256" required></label>
 <label hidden id="code">Access code<input name="code" autocomplete="one-time-code" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
-<button id="submit" class="alt">Sign in</button>
-<span id="hint">Use your existing NAS account.</span>
+<label><input type="checkbox" id="remember">Remember this device for 30 days</label>
+<button id="submit">Sign in</button>
+<span id="hint"></span>
 <button id="fallback" class="text" type="button">Use a personal-folder code</button>
 </form>
 <section id="settings" hidden>
@@ -64,10 +64,11 @@ function choose(next){
  $('code').hidden=fields.code.disabled=mode!=='code'
  fields.code.required=mode==='code'
  fields.account.readOnly=mode==='code'
- fields.password.value=fields.code.value=''
+ if(next!=='password')fields.password.value=''
+ fields.code.value=''
  $('submit').textContent=mode==='request'?'Send code':'Sign in'
  $('fallback').textContent=mode==='password'?'Use a personal-folder code':'Use password'
- $('hint').textContent=mode==='password'?'Use your existing NAS account.':mode==='code'?'Open @TITLE@ / Sign in.txt in your personal folder. The code works once for two minutes.':'Look for the code in your personal folder.'
+ $('hint').textContent=mode==='password'?'':mode==='code'?'Open @TITLE@ / Sign in.txt in your personal folder. The code works once for two minutes.':'Look for the code in your personal folder.'
 }
 async function settings(){
  const data=await api('status')
@@ -131,8 +132,11 @@ form.onsubmit=e=>{
    choose('code');fields.code.focus();return
   }
   const body={account,remember:$('remember').checked,[mode]:fields[mode].value}
-  fields[mode].value=''
-  const result=await api(mode,body)
+  $('submit').textContent='Signing in…'
+  $('status').textContent='Signing in…'
+  let result
+  try{result=await api(mode,body)}finally{$('submit').textContent='Sign in'}
+  $('status').textContent='Opening @TITLE@…'
   if(!updates&&supported&&(!result.enrolled||params.has('manage')))await settings()
   else studio()
  })

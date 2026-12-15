@@ -1,18 +1,10 @@
 "use strict"
 
-function ideaHint(){
-  const service={codex:"ChatGPT via Codex","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[state.ideas]
-  return service?"Chat with "+service+". Footage stays local.":
-    "Chat is offline. You can still search the library."
-}
-function ideaButton(){
-  return state.ideas?icon("chat")+"Start a GIF chat":"Search the library"
-}
 function offerIdea(grid,query){
   grid.innerHTML='<div class="empty offer"><h3>No GIF here yet. Let’s make one.</h3>'+
-    (state.ideas?'<p>Try this as a scene, a quote or a joke. No movie title needed.</p>':'')+
-    '<button id="startIdea" class="primary">'+ideaButton()+'</button>'+
-    '<button id="clearIdea">Clear search</button><small>'+ideaHint()+'</small></div>'
+    (state.ideas?'<p>Press Enter to make this GIF.</p>':'')+
+     '<button id="startIdea" class="primary">'+(state.ideas?"Make this GIF":"Find a scene")+'</button>' +
+    '<button id="clearIdea">Clear search</button></div>'
   act($("#startIdea"),()=>maker(state.ideas?"Idea":"Library",{query},true))
   act($("#clearIdea"),()=>{$("#search").value="";draw();$("#search").focus()})
 }
@@ -60,7 +52,7 @@ function showPitches(list,data,choose){
         '<p>'+esc(pick.scene)+'</p>')+'</div></div>'
     if(!pick.source){
       const info=document.createElement("small")
-      info.textContent=pick.ambiguous?"Several possible files. Choose a source below.":"No matching title in the local index. Try a permitted YouTube clip."
+      info.textContent=pick.ambiguous?"A few titles could fit. Choose one below.":"Still looking for this scene. You can use a video link."
       el.append(info)
     }
     const choices=[...pick.captions]
@@ -95,5 +87,5 @@ function showPitches(list,data,choose){
     act(btn,()=>choose(null))
     list.append(btn)
   }
-  line("small","Searched titles and "+data.indexed+" local subtitle files."+(data.partial?" Some folders were skipped.":""))
+
 }

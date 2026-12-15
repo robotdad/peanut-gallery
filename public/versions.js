@@ -12,8 +12,6 @@ function gifChat(root,draft,run=false){
   const service={codex:"ChatGPT via Amplifier Agent","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[provider]
   const log=draft.log??=[], takes=draft.takes??=[]
   const latest=()=>takes.at(-1)
-  const hint=service?service+" receives messages, scene labels, captions and timing. Video stays here.":
-    "The gallery administrator can check the host sign-in."
   root.innerHTML='<div class="chatFeed" role="log" aria-label="GIF conversation">'+
     '<div id="messages"></div><div id="examples"></div><div id="pitches"></div>'+
     '<div id="currentTake" hidden><div class="take"><small id="takeName"></small>'+
@@ -25,7 +23,8 @@ function gifChat(root,draft,run=false){
     '<textarea rows="2" maxlength="600" enterkeyhint="send" aria-label="Message Peanut Gallery" id="'+(original?"instruction":"idea")+'"></textarea>'+
     '<button class="primary" aria-label="Send message" id="'+(original?"revise":"pitch")+'">'+icon("send")+'</button></div>'+
     '<div id="keepTake" hidden>'+saveOptions()+'</div>'+
-    '<small>'+hint+'</small></div>'
+    (!original?'<details class="sourceOptions"><summary>Choose a clip yourself</summary><button id="findTitle">Find a title</button><button id="attachClip">Use a video link</button></details>':'')+
+    '</div>'
   const input=root.querySelector("textarea"), send=$(".writeMessage button"), feed=$(".chatFeed")
   const messages=$("#messages"), examples=$("#examples"), list=$("#pitches"), reply=$("#reply")
   const progress=$("#editProgress"), sample=$("#sample"), undo=$("#undo")
@@ -83,7 +82,7 @@ function gifChat(root,draft,run=false){
     controls()
     const wait=setTimeout(()=>{
       if(alive()&&progress.textContent==="Rendering the loop…")
-        status("Still rendering. Outtake checks the full source the first time it opens a movie.")
+        status("Still making your GIF…")
     },15000)
     reply.replaceChildren()
     try{await fn()}
@@ -149,9 +148,8 @@ function gifChat(root,draft,run=false){
     const cards=document.createElement("div")
     details.append(cards)
     list.append(details)
-    details.open=!data.ready.length
+    details.open=true
     showPitches(cards,data,pick=>work(async()=>{
-      details.open=false
       if(pick)say(pick.caption||pick.label||pick.title,true)
       await choose(pick)
     }))
@@ -262,9 +260,11 @@ function gifChat(root,draft,run=false){
   if(!service){
     const offline=document.createElement("p")
     offline.className="chatStatus"
-    offline.textContent="Chat is offline. Library and manual controls are available."
+    offline.textContent="Chat is unavailable right now."
     reply.append(offline)
   }
+  if(!original)act($("#attachClip"),()=>maker("YouTube",draft))
+  if(!original)act($("#findTitle"),()=>maker("Library",draft))
   if(!original&&!log.length)input.value=draft.query||""
   if(draft.results)options(draft.results)
   display()

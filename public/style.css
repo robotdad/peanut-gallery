@@ -364,3 +364,6 @@ button.bubble{display:block;text-align:left}
  #currentTake .preview img{max-height:30dvh}
  .conversation .composer small{display:none}
 }
+
+.search input{min-width:0}
+#submitSearch{flex:none;padding:4px 9px;color:var(--ink)}

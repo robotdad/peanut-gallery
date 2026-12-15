@@ -14,7 +14,7 @@
 <body>
 <header><div class="wrap bar">
   <a class="logo" href="/"><img src="/mark.svg" alt=""><span>Peanut Gallery</span></a>
-  <label class="search"><span data-icon="search"></span><input id="search" placeholder="Find a GIF or describe a new one…" aria-label="Search GIFs or describe an idea" type="search" enterkeyhint="search" maxlength="600"><kbd>/</kbd></label>
+  <div class="search"><span data-icon="search"></span><input id="search" placeholder="Find a GIF or describe a new one…" aria-label="Search GIFs or describe an idea" type="search" enterkeyhint="search" maxlength="600"><button type="button" id="submitSearch" aria-label="Submit search">↵</button></div>
   <button id="make" class="primary" disabled><span data-icon="chat"></span>Make a GIF</button>
   <button id="account" aria-label="Account" hidden></button>
 </div></header>
@@ -39,7 +39,7 @@
   </div>
   <aside id="shelf" hidden><div><strong id="shelfTitle"></strong><p id="shelfText"></p></div><button id="review" class="secondary"></button></aside>
   <section id="grid" aria-label="GIFs"></section>
-  <footer>Unsolicited commentary, on repeat. <span>Made with Outtake</span></footer>
+  <footer>Unsolicited commentary, on repeat.</footer>
 </main>
 <main id="studio" hidden aria-labelledby="studioTitle">
   <div class="studioBar">

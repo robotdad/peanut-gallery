@@ -44,6 +44,20 @@ class GalleryTools:
                     if v.path not in used:
                         found.append((v,hit));used.add(v.path)
                     if len(found)==5:break
+            # Check embedded subtitles only after narrowing the search to a title.
+            if title and not found:
+                for video in videos[:3]:
+                    tool = reels.library(self.user["uid"], video.kind)
+                    sid = scenes.source_id(self.user["uid"], video)
+                    tracks = tool.source_details(sid, fingerprint_source=False)["caption_tracks"]
+                    tracks = [t for t in tracks if t["kind"] == "text" and t["id"] != "sidecar"]
+                    tracks.sort(key=lambda t: t.get("language") not in ("eng", "en"))
+                    for track in tracks[:3]:
+                        hits = tool.captions(sid, quote, track["id"], limit=1)["hits"]
+                        if hits:
+                            hit = hits[0]
+                            found.append((video, (hit["start"], hit["end"], hit["text"])))
+                            break
             self.hits=[]
             for video,(a,b,line) in found:
                 sid=scenes.source_id(self.user["uid"],video)
@@ -52,7 +66,8 @@ class GalleryTools:
                     captions=[],start=round(max(0,a-.35),3),end=round(min(b+.55,a+11.6),3)))
             return {"matches":[dict(index=i+1,title=h["label"],quote=h["quote"],
                         start=h["start"],end=h["end"]) for i,h in enumerate(self.hits)],
-                    "indexed":sum(bool(v.lines) for v in videos)}
+                    "matching_titles":[v.label for v in videos[:8]] if title else [],
+                    "partial":index.partial, "indexed":sum(bool(v.lines) for v in videos)}
         if name=="choose_scene":
             index=int(args["index"])-1
             if index<0 or index>=len(self.hits):

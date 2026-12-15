@@ -288,9 +288,9 @@ function draw(){
       offerIdea(grid,$("#search").value.trim())
       return
     }
-    const text=query?"Try another movie, quote or title.":state.first?"This preview stays on this computer. Use a test password, never your NAS password.":!state.name?"Sign in to browse private and shared GIFs.":{
+    const text=query?"Try another movie, quote or title.":state.first?"Choose a fresh password for this preview.":!state.name?"Sign in to browse private and shared GIFs.":{
       hidden:"The cutting room floor is spotless.",review:"No family cuts are waiting for deletion.",
-      family:"Be the first to share a GIF with the family.",mine:"Pick a movie and give it the last word.",
+      family:"Be the first to share a GIF with the family.",mine:"Start with a scene or a line you remember.",
       favorites:"Tap the heart on a GIF to pin it here.",all:"Somebody has to start it. Might as well be you."
     }[tab]
     const heading=query?"No matches":state.first?"Pull up a seat.":!state.name?"Welcome back":{
@@ -426,8 +426,8 @@ function focusGif(i,hint="",ready){
 function account(join=state.first){
   if(state.hosted){
     show("Hi, "+state.name+"!",'<div class="stack">'+
-      '<a class="btn secondary" href="/login?manage=1">Passkeys and devices</a>'+
-      (state.owner?'<a class="btn secondary" href="/admin/updates">Administration · Updates</a>':"")+
+      '<a class="btn secondary" href="/login?manage=1">Account and devices</a>'+
+      (state.owner?'<a class="btn secondary" href="/admin/updates">App updates</a>':"")+
       '<button id="logout">Sign out</button></div>')
     act($("#logout"),async()=>{
       const res=await fetch("/auth/logout",{method:"POST",headers:{"Content-Type":"application/json","X-House":"1"},body:"{}"})
@@ -439,7 +439,6 @@ function account(join=state.first){
   if(state.name){
     show("Hi, "+state.name+"!",'<div class="stack">'+
       (state.owner?'<p>Test sharing with another local profile. Codes work once for 24 hours.</p><button id="invite" class="secondary">'+icon("family")+'Create test code</button><input aria-label="Invite code" readonly id="code" hidden>':"")+
-      '<p>'+(state.provider?"Smart search via "+(state.provider==="gemini"?"Gemini":"ChatGPT")+".":"Local mode · Search by title, line or time.")+'</p>'+
       '<button id="logout">Sign out</button></div>')
     if(state.owner)act($("#invite"),async()=>{
       const code=$("#code")
@@ -449,7 +448,7 @@ function account(join=state.first){
     return
   }
   show(state.first?"Local preview":join?"Create test profile":"Welcome back",'<form class="stack" id="login"><p>'+
-    (state.first?"Use a test name and password on this computer. Keep your NAS credentials separate.":join?"Use a one-time code from the local preview.":"Sign in with your local test profile.")+
+    (state.first?"Choose a name and a fresh password for this preview.":join?"Use a one-time code from the local preview.":"Sign in with your local test profile.")+
     '</p><label>Name<input required maxlength="32" autocomplete="username" id="username"></label>'+
     '<label>Password<input required type="password" autocomplete="'+(join?"new":"current")+'-password" minlength="8" maxlength="160" placeholder="At least 8 characters" id="password"></label>'+
     (join&&!state.first?'<label>Invite code<input required id="inviteCode"></label>':"")+
@@ -468,10 +467,7 @@ function account(join=state.first){
   }
 }
 function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
-  const modes=["Idea","Library","YouTube"]
-  show("Make a GIF",'<div class="stack"><div class="tabs">'+modes.map(v=>'<button data-mode="'+v+'" class="'+(v===mode?"active":"")+'">'+(v==="Idea"?icon("chat")+"Chat":v)+'</button>').join("")+
-    '</div><div class="stack" id="source"></div></div>',mode==="Idea"?"ideas conversation":"library")
-  $$(".tabs button").forEach(btn=>act(btn,()=>maker(btn.dataset.mode,draft)))
+  show("Make a GIF",'<div class="stack" id="source"></div>',mode==="Idea"?"ideas conversation":"library")
   const source=$("#source")
   if(mode==="Idea")return gifChat(source,draft,run)
   const choice=draft.choice
@@ -481,24 +477,29 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
     return maker("Idea",draft)
   }
   if(mode==="Library"){
-    source.innerHTML='<label>Family library<select id="section"><option>Movies</option><option>TV</option></select></label>'+
+    source.innerHTML=''+
       '<label>Title or episode<input type="search" placeholder="What are we watching?" maxlength="150" id="query"></label>'+
-      '<button id="go" class="primary">'+icon("search")+'Search the NAS</button><p id="resultHint" aria-live="polite"></p><div class="results"></div>'
+      '<button id="go" class="primary">'+icon("search")+'Find a scene</button><p id="resultHint" aria-live="polite"></p><div class="results"></div>'
     $("#query").value=(choice?.title||draft.query||"").slice(0,150)
-    if(choice?.episode)$("#section").value="TV"
     $("#query").onkeydown=e=>{if(e.key==="Enter")$("#go").click()}
     act($("#go"),async()=>{
-      const kind=$("#section").value, query=$("#query").value.trim()
+      const query=$("#query").value.trim()
       if(!query)throw Error("Enter part of a film or show title.")
       const hint=$("#resultHint"), list=$(".results")
       hint.textContent="Checking the library…";list.replaceChildren()
-      const data=await api("search",{kind,query}).finally(()=>hint.textContent="")
+      const results=await Promise.allSettled(["Movies","TV"].map(async kind=>{
+        const group=await api("search",{kind,query})
+        return {...group,items:group.items.map(item=>({...item,kind}))}
+      })).finally(()=>hint.textContent="")
+      const groups=results.filter(r=>r.status==="fulfilled").map(r=>r.value)
+      if(!groups.length)throw Error("Couldn’t reach your videos. Try again in a moment.")
+      const data={items:groups.flatMap(g=>g.items),partial:groups.length!==results.length||groups.some(g=>g.partial)}
       hint.textContent=(data.items.length?"Choose a file to trim or find a moment.":"No matches here.")+
         (data.partial?" Partial search. Try a more specific title or episode.":"")
       for(const r of data.items){
         const btn=document.createElement("button")
         btn.textContent=r.label
-        act(btn,()=>open(kind,r.id,r.label))
+        act(btn,()=>open(r.kind,r.id,r.label))
         list.append(btn)
       }
     })
@@ -620,12 +621,12 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     '<small id="info">Up to 12 seconds · GIFs are silent</small>'+
     (cut?'<small class="cutNote">'+(cut.flattened?"Editing the saved animation. Existing text is baked in. Trim it or add a caption.":"Your original stays intact. Adjust the cut, edit the dialogue or write a new caption.")+'</small>':"")+'</div>'+
     '<div class="stack">'+
-    (ordered.length?'<label>Subtitle track<select id="track">'+ordered.map(x=>'<option data-kind="'+esc(x.kind)+'" value="'+esc(x.id)+'">'+esc(x.language)+' · '+esc(x.id)+' · '+esc(x.kind)+'</option>').join("")+'</select></label>':"")+
-    '<details><summary>Find a moment with Outtake</summary><div class="stack">'+
+    (ordered.length?'<label>Subtitle track<select id="track">'+ordered.map(x=>'<option data-kind="'+esc(x.kind)+'" value="'+esc(x.id)+'">'+esc(x.language)+'</option>').join("")+'</select></label>':"")+
+    '<details><summary>Find a moment</summary><div class="stack">'+
     '<p>Try “at 1:24”, “2 seconds later”'+(tracks.length?' or a line from the subtitles.':'. This file has no searchable text captions.')+'</p>'+
     '<div id="thread" aria-live="polite"></div><input aria-label="Moment clue" id="clue" maxlength="600" placeholder="Where’s the good bit?">'+
-    '<button id="ask" class="secondary">Find locally</button>'+
-    (state.provider&&kind!=="gif"?'<p>Smart search sends your clue, file label, metadata and requested subtitle excerpts to '+provider+'.</p><label class="check"><input type="checkbox" id="frames">Also allow up to 12 still frames</label><button id="smart" class="primary">Send clue to '+provider+'</button>':"")+
+    '<button id="ask" class="secondary">Find in subtitles</button>'+
+    (state.provider&&kind!=="gif"?'<p>Search uses the title, your clue and relevant subtitles with '+provider+'.</p><label class="check"><input type="checkbox" id="frames">Also allow up to 12 still frames</label><button id="smart" class="primary">Find scene</button>':"")+
     '</div></details><label>GIF name<input maxlength="70" value="'+esc(label.slice(0,70))+'" id="title"></label>'+
     '<label class="check"><input type="checkbox" id="timed">Time each line of dialogue</label>'+
     '<label id="whole">Caption<textarea id="caption" rows="2" maxlength="100" placeholder="Go on, say the quiet part…"></textarea></label>'+
@@ -821,7 +822,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
   if(draft)act($("#backIdeas"),()=>original?makeVersion(original,draft):maker("Idea",draft))
 }
 act($("#account"),()=>account())
-act($("#make"),()=>needsLogin(()=>maker()))
+act($("#make"),()=>needsLogin(()=>$("#startIdea")?$("#startIdea").click():maker()))
 function collection(next){
   if(["hidden","review"].some(t=>t===tab||t===next))$("#search").value=""
   tab=next
@@ -833,12 +834,13 @@ act($("#review"),()=>collection(tab==="review"?"hidden":"review"))
 const initialSearch=new URLSearchParams(location.search).get("q")
 if(initialSearch)$("#search").value=initialSearch.slice(0,600)
 $("#search").oninput=draw
+function submitSearch(){
+  if($("#startIdea"))$("#startIdea").click()
+  else $("#search").focus()
+}
+$("#submitSearch").onclick=submitSearch
 $("#search").onkeydown=e=>{
-  if(e.key==="Enter"&&!e.isComposing&&$("#search").value.trim()&&state.name){
-    e.preventDefault()
-    if($("#startIdea"))$("#startIdea").click()
-    else maker()
-  }
+  if(e.key==="Enter"&&!e.isComposing){e.preventDefault();submitSearch()}
 }
 $("#sort").onchange=draw
 $("#motion").onclick=()=>{paused=!paused;draw()}
