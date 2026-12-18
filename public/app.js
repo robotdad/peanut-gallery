@@ -524,7 +524,7 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
     })
   }else{
     source.innerHTML='<label>Video link<input id="link" type="url" placeholder="https://youtu.be/…"></label>'+
-      '<label>Start at<input id="offset" value="0:00"></label><p>Fetch up to 20 seconds. Your private source expires after seven days. Saved GIFs stay.</p>'+
+      '<label>Start at<input id="offset" value="0:00"></label><p>Fetch up to 20 seconds. Unused sources expire after seven days. Saved GIFs stay.</p>'+
       '<label class="check"><input type="checkbox" id="rights">YouTube and the rights holder allow this download and use.</label>'+
       '<button id="fetch" class="primary">Fetch clip</button><div id="recent" class="results"></div>'
     const recent=$("#recent")
@@ -532,7 +532,7 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
       if(items.length)recent.innerHTML="<p>Your recent clips</p>"
       for(const item of items){
         const btn=document.createElement("button")
-        btn.textContent=item.label+" · expires "+new Date(item.expires*1000).toLocaleDateString()
+        btn.textContent=item.label+(item.expires?" · expires "+new Date(item.expires*1000).toLocaleDateString():" · saved source")
         act(btn,()=>open("youtube",item.id,item.label))
         recent.append(btn)
       }
@@ -769,7 +769,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
       text:row.querySelector(".words").value.trim()})):[]
     if(timed&&!lines.length)throw Error("Add a line inside this cut or turn off timed dialogue.")
     if(lines.some(l=>!l.text||!Number.isFinite(l.start)||!Number.isFinite(l.end)))throw Error("Add dialogue and both times for each line.")
-    const payload={...source,...proposal,start,end,title,request_id:request,caption:timed?"":$("#caption").value,lines,
+    const payload={...source,...proposal,surface_plan:data.surface_plan||null,start,end,title,request_id:request,caption:timed?"":$("#caption").value,lines,
       parent:original?.id,...(save||{}),
       track:$("#track")?.value||null,position:$("#position").value,subtitles:!timed&&!!$("#subtitles")?.checked}
     const pending=$("#pending"), rev=revision

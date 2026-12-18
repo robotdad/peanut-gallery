@@ -179,10 +179,20 @@ def youtube_id(link):
 
 
 def expire():
+    referenced = {}
     for cache in ("imports", "recuts"):
         for clip in (DATA / "people").glob(f"*/{cache}/*/clip.mp4"):
             if (re.fullmatch("[a-f0-9]{32}", clip.parent.name)
                     and not clip.is_symlink() and clip.stat().st_mtime < time.time() - WEEK):
+                if cache == "imports" and (clip.parent / "saved-source").exists():
+                    owner = clip.parents[2]
+                    if owner not in referenced:
+                        receipts = library(owner.name, "archive").saved_outputs()
+                        referenced[owner] = {Path(r["plan"]["source"]["path"]) for r in receipts
+                                             if r["plan"].get("surface_text")}
+                    if clip in referenced[owner]:
+                        continue
+                    (clip.parent / "saved-source").unlink(missing_ok=True)
                 clip.unlink(missing_ok=True)
 
 
@@ -195,7 +205,7 @@ def fetch(uid, link, start):
     folder.mkdir(parents=True, exist_ok=True)
     clip = folder / "clip.mp4"
     if not clip.exists():
-        if len(list(imports.glob("*/clip.mp4"))) >= 30:
+        if sum(not (p.parent / "saved-source").exists() for p in imports.glob("*/clip.mp4")) >= 30:
             raise HTTPException(429, "You already have 30 clips this week. Reuse one or try later.")
         if not shutil.which("yt-dlp"):
             raise HTTPException(503, "YouTube imports need yt-dlp on the host.")
@@ -239,7 +249,7 @@ def recent(uid, tool):
         record = json.loads(meta.read_text(encoding="utf-8"))
         items.append({"id": resolve(tool, clip.parent, "clip.mp4"),
                       "label": f"YouTube {record['video']} at {record['start']}s",
-                      "expires": record["imported"] + WEEK})
+                      "expires": None if (clip.parent / "saved-source").exists() else record["imported"] + WEEK})
     return sorted(items, key=lambda item: item["expires"], reverse=True)
 
 
@@ -323,7 +333,13 @@ def reopen(uid, path, plan, settings):
         if (overlay or len(lines) > 12 or any(len(line["text"]) > 120 for line in lines)
                 or any(a["end"] > b["start"] for a, b in zip(lines, lines[1:]))):
             lines = []
-        return dict(kind=kind, source=sid, duration=info["source"]["duration"],
+        surface_plan = None
+        if plan.get("surface_text"):
+            base = tool.plan(str(original), plan["start"], plan["end"], format="gif")
+            if base.source.sha256 != plan["surface_text"]["source_sha256"]:
+                break
+            surface_plan = tool.revise(base, {"surface_text": plan["surface_text"]}).id
+        return dict(kind=kind, source=sid, surface_plan=surface_plan, duration=info["source"]["duration"],
                     tracks=info["caption_tracks"], start=plan["start"], end=plan["end"],
                     lines=settings.get("lines") or lines, position=position,
                     caption=settings.get("caption", overlay.get("text", "")),
@@ -435,6 +451,17 @@ def make_plan(tool, edit):
     # Use the inspected pixel aspect ratio, including anamorphic DVD sources.
     shape = plan.source.model_dump()
     changes = {}
+    if edit.surface_plan:
+        surface = tool.get_plan(edit.surface_plan).surface_text
+        if not surface or surface.source_sha256 != plan.source.sha256:
+            raise HTTPException(422, "That moving word belongs to another clip.")
+        changes["surface_text"] = surface
+        # Keep source motion through the reveal rather than the ordinary low-fps GIF preset.
+        import av
+        with av.open(str(source["path"]), options={"protocol_whitelist":"file",
+                     "format_whitelist":"matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts"}) as video:
+            rate = video.streams.video[0].average_rate or Fraction(24)
+        changes["fps"] = min(60, max(1, round(rate)))
     if edit.caption:
         changes["overlay"] = caption_overlay(shape, edit.caption, edit.position)
     if edit.lines:

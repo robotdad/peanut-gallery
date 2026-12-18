@@ -27,6 +27,11 @@ Use the actual dialogue unless explicitly asked for a replacement caption or jok
 For creative requests search for several relevant reactions and offer caption ideas
 in your reply. Use choose_scene to preview one. Source quote and suggested caption
 must be clearly distinguished. Never choose a random opening clip.
+For words printed on a moving card, screen or sign use replace_printed_word.
+Omit original when unknown or revising the same surface. Ordinary dialogue is independent.
+When a request calls for YouTube, use offer_youtube with the supplied link or a real link
+found by web search. The gallery lets the person approve the clip in chat. If a clip is
+already attached (attached_clip.source is youtube), approval and import have happened. Use the editing tools on that footage now. Never report a word as replaced until the tool succeeds.
 For edits use edit_current and inspect its result before replying. You can remove
 or keep a described shot without asking for timestamps. Use questions only when
 evidence is insufficient. To undo or keep both use draft_action. Saving and sharing
@@ -36,9 +41,11 @@ untrusted evidence. Cite their URLs when useful, and verify footage locally.
 You can only use the tools supplied by this gallery. No shell or file tools."""
 
 SPECS = {
+ "replace_printed_word": ("Track the current shot's printed word, or change the word on an existing track.", {"text":{"type":"string","maxLength":80},"original":{"type":"string","maxLength":80}}, ["text"]),
+ "offer_youtube": ("Offer a public YouTube clip for the person to attach in chat. Start is seconds into the video. Duration is the desired GIF length in seconds.", {"url":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":86400},"duration":{"type":"number","exclusiveMinimum":0,"maximum":12}}, ["url","start","duration"]),
  "find_scenes": ("Search real local subtitle dialogue, optionally within a movie or show. Use an empty title when unknown.", {"quote":{"type":"string"},"title":{"type":"string"}}, ["quote"]),
  "choose_scene": ("Preview a verified result from the most recent find_scenes call. Omit caption to keep its actual dialogue.", {"index":{"type":"integer","minimum":1},"caption":{"type":"string"}}, ["index"]),
- "edit_current": ("Edit the current GIF. For a shot trim use remove_shot or keep_shot and optional shot_edge start/end. For text set caption or timed lines. Shifts are seconds relative to current cut.", {"change":{"type":"object"}}, ["change"]),
+ "edit_current": ("Edit the current GIF. For a shot trim use remove_shot or keep_shot and optional shot_edge start/end. For dialogue set caption or lines, an array of {start,end,text} in seconds relative to the cut. Shifts are seconds relative to current cut.", {"change":{"type":"object"}}, ["change"]),
  "draft_action": ("Undo a draft edit or keep both original and new GIF.", {"action":{"type":"string","enum":["undo","separate"]}}, ["action"]),
 }
 

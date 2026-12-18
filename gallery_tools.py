@@ -1,6 +1,7 @@
 """User-scoped tools for Amplifier Agent. Never interpret the user's message."""
 import asyncio
 import json
+import uuid
 import difflib
 
 import ideas
@@ -22,6 +23,43 @@ class GalleryTools:
         self.calls.append(name)
         if len(self.calls)>16:
             raise ValueError("Tool budget exceeded")
+        if name == "offer_youtube":
+            key = reels.youtube_id(str(args["url"]))
+            start, duration = int(args["start"]), float(args["duration"])
+            if not 0 <= start <= 86400 or not 0 < duration <= 12:
+                raise ValueError("Invalid clip range")
+            self.result = {"youtube": dict(url=f"https://www.youtube.com/watch?v={key}",
+                                          start=start, duration=duration)}
+            return {"awaiting_attachment": True}
+        if name == "replace_printed_word":
+            import server
+            cut, media = self.data.cut, self.data.media
+            if not cut or not media:
+                raise HTTPException(422, "Select or attach footage first.")
+            if self.data.flattened:
+                raise HTTPException(422, "Reopen the original footage to change the printed word.")
+            text = str(args["text"]).strip()
+            original = args.get("original")
+            if not 0 < len(text) <= 80 or (original and len(original) > 80):
+                raise HTTPException(422, "Use a short printed word or phrase.")
+            tool = reels.library(self.user["uid"], media.kind)
+            with reels.work:
+                edit = server.Edit(**cut.model_dump(), **media.model_dump(), title="Moving word",
+                                   request_id=uuid.uuid4().hex)
+                base = reels.make_plan(tool, edit)
+                try:
+                    plan = tool.replace_surface_text(base, text, original)
+                except reels.OuttakeError as exc:
+                    raise HTTPException(422, str(exc)) from exc
+            cut.surface_plan = plan.id
+            if "matches" in self.result:
+                self.result["matches"]["ready"][0]["surface_plan"] = plan.id
+            else:
+                self.result = {"cut": cut.model_dump()}
+            previous = base.surface_text.text if base.surface_text else plan.surface_text.original
+            return {"previous": previous, "replacement": text,
+                    "tracked_from": plan.surface_text.samples[0].time,
+                    "tracked_through": plan.surface_text.samples[-1].time}
         if name=="find_scenes":
             quote=str(args.get("quote","")).strip()[:200]
             title=str(args.get("title","")).strip()[:120]
@@ -141,6 +179,9 @@ def request(context,tools):
 async def local(context,tools):
     import gallery_agent
     async def call(name,args):
-        return await asyncio.to_thread(tools.invoke,name,args)
+        try:
+            return await asyncio.to_thread(tools.invoke,name,args)
+        except HTTPException as exc:
+            return {"error": exc.detail}
     reply=await asyncio.wait_for(gallery_agent.run(context,call),timeout=180)
     return dict(**tools.result,reply=reply)

@@ -20,6 +20,7 @@ class Line(Fields):
 
 
 class Cut(Fields):
+    surface_plan: str | None = Field(None, pattern=r"^plan_[a-f0-9]{32}$")
     start: float = Field(ge=0)
     end: float = Field(gt=0)
     caption: str = Field(default="", max_length=100)
@@ -52,10 +53,12 @@ def context(data):
                   scenes=data.scenes, unresolved=data.unresolved)
     cut = data.cut
     if cut:
-        result.update(flattened=data.flattened, seconds=round(cut.end - cut.start, 3),
+        result.update(attached_clip={"source": data.media.kind} if data.media else None,
+                      cut_start=cut.start, cut_end=cut.end, flattened=data.flattened, seconds=round(cut.end - cut.start, 3),
                       available_before=min(12, cut.start),
                       available_after=max(0, min(12, round(data.duration - cut.end, 3))),
-                      **cut.model_dump(exclude={"start", "end"}))
+                      has_moving_word=bool(cut.surface_plan),
+                      **cut.model_dump(exclude={"start", "end", "surface_plan"}))
     return result
 
 

@@ -484,6 +484,40 @@ class Troop(unittest.TestCase):
             self.assertTrue(server.existing_login(tool))
         self.assertFalse((self.root / "owner-model.txt").exists())
 
+    def test_saved_youtube_word_reopens_after_cache_expiry(self):
+        with server.db() as db:
+            uid = db.execute("SELECT uid FROM users WHERE owner=1").fetchone()["uid"]
+        tool = reels.library(uid, "youtube")
+        folder = self.root / "people" / uid / "imports" / ("a" * 32)
+        folder.mkdir()
+        clip = folder / "clip.mp4"
+        shutil.copyfile(self.clip, clip)
+        media = dict(kind="youtube", source=reels.resolve(tool, folder, clip.name))
+        base = tool.plan(str(clip), 0, 1, format="gif")
+        # Geometry is tested against moving footage in Outtake. This checks the
+        # gallery's independent ownership, cache and version boundaries.
+        sample = dict(x=.5, y=.4, width=.16, height=.07, angle=0)
+        tracked = tool.revise(base, {"surface_text": dict(source_sha256=base.source.sha256,
+                              original="Door", text="neuralese",
+                              samples=[dict(time=0, **sample), dict(time=.25, **sample)])})
+        edit = dict(**media, start=0, end=1, title="Secret word", surface_plan=tracked.id,
+                    request_id="f"*32, shared=True)
+        key = self.owner.post("/api/render", json=edit).json()["id"]
+        expired = time.time() - reels.WEEK - 1
+        os.utime(clip, (expired, expired))
+        reels.expire()
+        self.assertTrue(clip.exists(), (str(clip), tool.artifact(key)["plan"]["source"]["path"]))
+        reopened = self.owner.post("/api/remix/"+key, json={}).json()
+        self.assertFalse(reopened["flattened"], (reopened,tool.artifact(key)["plan"]["source"]["path"]))
+        self.assertEqual(tool.get_plan(reopened["surface_plan"]).surface_text, tracked.surface_text)
+        guest = self.guest.post("/api/remix/"+key, json={}).json()
+        self.assertTrue(guest["flattened"])
+        self.assertFalse(guest.get("surface_plan"))
+        self.owner.post("/api/share/"+key, json={"enabled":False})
+        self.assertEqual(self.owner.post("/api/delete/"+key,json={"scope":"private","confirm":True}).status_code, 200)
+        reels.expire()
+        self.assertFalse(clip.exists())
+
     def test_youtube_cache(self):
         data = {"url": "https://youtu.be/abcdefghijk?other=xyz", "start": 15, "permitted": True}
         for bad in ("file:///x", "https://youtube.com.example.org/watch?v=abcdefghijk",

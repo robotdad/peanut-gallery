@@ -188,7 +188,7 @@ function gifChat(root,draft,run=false){
     start=start??0
     end=Math.min(end??3,Math.floor(info.duration*1000)/1000)
     const title=(caption||pick.quote||label).slice(0,70)
-    const cut={start,end,caption:caption||quote.slice(0,100)||"",position:pick.position||"bottom",lines:pick.lines||[],subtitles:false}
+    const cut={start,end,surface_plan:pick.surface_plan||null,caption:pick.lines?.length?"":caption||quote.slice(0,100)||"",position:pick.position||"bottom",lines:pick.lines||[],subtitles:false}
     draft.unresolved=null
     await render({source,cut,title,label},answer)
   }
@@ -237,6 +237,25 @@ function gifChat(root,draft,run=false){
       if(result.separate&&original){draft.separate=true;resetSave()}
       if(result.undo){back();if(result.reply)say(result.reply);return}
       if(result.reply&&!result.cut&&!result.matches)say(result.reply)
+      if(result.youtube){
+        const offer=result.youtube
+        const link=document.createElement("a")
+        link.href=offer.url
+        link.target="_blank"
+        link.rel="noopener noreferrer"
+        link.textContent="View clip on YouTube"
+        reply.append(link)
+        button(reply,"I have permission to use this YouTube clip",()=>work(async()=>{
+          const media=await api("import",{url:offer.url,start:offer.start,permitted:true})
+          const selection={kind:"youtube",source:media.id}
+          const info=await api("details",selection)
+          const cut={start:0,end:Math.min(offer.duration,info.duration),caption:"",position:"bottom",lines:[],subtitles:false}
+          const source={...info,...selection,flattened:false}
+          const next=await api("chat",{...body,cut,media:selection,duration:info.duration})
+          if(alive())await render({cut:next.cut||cut,source,title:media.label,label:media.label},next.reply)
+        }))
+        return
+      }
       if(result.matches)return present(result.matches,result.reply)
       if(take&&result.cut){
         const cut=result.cut
@@ -279,8 +298,8 @@ function gifChat(root,draft,run=false){
     const source=await api("remix/"+original.id,{})
     if(!alive())return
     if(!service)return edit(source.kind,source.source,original.title,source,original)
-    const {start,end,caption,position,lines,subtitles}=source
-    takes.push({cut:{start,end,caption,position,lines,subtitles},source,title:nextTitle(original.title),label:original.title})
+    const {start,end,caption,position,lines,subtitles,surface_plan}=source
+    takes.push({cut:{start,end,caption,position,lines,subtitles,surface_plan},source,title:nextTitle(original.title),label:original.title})
     display()
   })
   if(draft.pending){

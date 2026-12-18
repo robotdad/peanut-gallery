@@ -74,6 +74,8 @@ def db():
 
 def searchable_text(plan):
     lines = [(plan.get("overlay") or {}).get("text", "")]
+    if plan.get("surface_text"):
+        lines.append(plan["surface_text"]["text"])
     lines.extend(c["text"] for c in plan.get("cues", []) if c.get("enabled", True)
                  and (c.get("origin") != "caption" or plan.get("captions_enabled")))
     return " ".join(" ".join(lines).split())
@@ -775,6 +777,8 @@ def render(data: Edit, user: User):
                         data.hide_parent = "gallery" if own and status["manage"] else "me"
         tool = reels.library(uid, data.kind)
         receipt = tool.render(reels.make_plan(tool, data))
+        if data.kind == "youtube" and data.surface_plan:
+            (Path(receipt["plan"]["source"]["path"]).parent / "saved-source").touch()
         key = receipt["artifact_id"]
         with db() as con:
             con.execute("BEGIN IMMEDIATE")

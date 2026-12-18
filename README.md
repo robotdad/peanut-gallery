@@ -6,9 +6,11 @@ Make reaction GIFs with Outtake. Search titles and punchlines, click a movie nam
 
 [MIT license](LICENSE) · [Host on a NAS](deploy/house_apps/README.md) · [Outtake](https://github.com/robotdad/amplifier-smart-tool-outtake)
 
+For a moving card or sign, ask chat to change the printed word. On a short shot with dark text on plain light stock, Outtake reads and follows the lettering locally. A saved version reopens with its track, so “make that word rutabaga instead” keeps the dialogue and cut. If the source is a YouTube link, chat offers the clip for approval before importing it.
+
 ## Windows workstation
 
-Use a sibling checkout named `outtake` with Python 3.12 in its `.venv`. Install Outtake, FastAPI, Uvicorn, Pillow and pywin32 there. Put FFmpeg and FFprobe on PATH. Configure [your video library](#configure-the-video-library) before starting. The optional Codex CLI uses a personal sign-in on the local machine only.
+Use a sibling checkout named `outtake` with Python 3.12 in its `.venv`. Install Outtake with its surface extra (`pip install -e "../outtake[surface]"` from this checkout), FastAPI, Uvicorn, Pillow and pywin32 there. Put FFmpeg and FFprobe on PATH. Configure [your video library](#configure-the-video-library) before starting. The optional Codex CLI uses a personal sign-in on the local machine only.
 
 1. Open **Start Peanut Gallery.cmd** on the Windows media host. If it is already running, visit [Peanut Gallery](http://127.0.0.1:8787).
 2. Browse immediately. The launcher uses `server.py --workstation` with one persistent local gallery. It creates no account, password or session. Anyone who can reach this computer's loopback port can use the gallery, media library and any enabled provider as the operator. Never forward or proxy this port. The launcher rejects TROOP_ORIGIN.
@@ -129,7 +131,7 @@ Data defaults to the sibling projects/loop-troop folder. TROOP_DATA overrides it
 | people/<user>/recuts | Private silent MP4s made from saved animations when the original source is unavailable. The host expires these working files after seven days. |
 | people/<user>/exports | Outtake publishes each saved GIF and receipt together. The app serves the same bytes after an access check. Startup adds missing receipts back into the gallery as private. Keep the DB for visibility and favorites. |
 | people/<user>/state | Per-source Outtake discovery, plans, caption evidence, findings and review state. Retained independently of preview media. |
-| people/<user>/imports | Private, keyed YouTube excerpts. The video ID, offset and import time remain in source.json for provenance. Only the source MP4 expires. |
+| people/<user>/imports | Private, keyed YouTube excerpts. The video ID, offset and import time remain in source.json for provenance. Unused source MP4s expire after seven days. Saving a tracked-word edit retains its private original for reopening. |
 | Temporary directories | Previews disappear after the response bytes are read. Download staging is removed on normal exit. |
 
 Outtake takes local files. For a [permitted YouTube download](https://www.youtube.com/t/terms), paste an HTTPS video or Shorts URL and set the offset. The app rebuilds a single canonical URL, requests up to 20 seconds, and normalizes to silent H.264. It uses no cookies, playlist, login or access-control bypass. Repeating the same video and start time reuses that person's file. Recent clips appear on the YouTube tab. Limit 30 cached segments per person, 32 MiB each. The host checks expiry on startup, hourly and on access to imports. Seven-day expiry leaves saved GIFs, metadata and Outtake evidence intact. A new download may be needed to edit the source again. Some videos and older yt-dlp versions will not work.
@@ -138,7 +140,7 @@ Big files may take time to fingerprint. Outtake rejects HDR and rotated video. O
 
 ## Local development
 
-The reference development environment uses Python 3.12, Outtake 9ec44df with the smart extra, FastAPI 0.162.5, Uvicorn 0.54.0, FFmpeg/FFprobe and yt-dlp on PATH. For a separate environment install the sibling Outtake package with its smart extra, FastAPI, Pillow, Uvicorn and httpx for tests. Runtime web assets have no CDN or JS build dependency.
+The reference development environment uses Python 3.12, Outtake dedec3b with the smart and surface extras, FastAPI 0.162.5, Uvicorn 0.54.0, FFmpeg/FFprobe and yt-dlp on PATH. For a separate environment install the sibling Outtake package with its smart and surface extras, FastAPI, Pillow, Uvicorn and httpx for tests. Runtime web assets have no CDN or JS build dependency.
 
 Run from this checkout in PowerShell.
 
