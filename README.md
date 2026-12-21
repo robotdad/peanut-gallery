@@ -4,7 +4,7 @@
 
 Make reaction GIFs with Outtake. Search titles and punchlines, click a movie name to filter, pause loops, heart favorites or download a GIF. **Mine** includes your own cuts. Each browser remembers its Light, Dark or System choice.
 
-[MIT license](LICENSE) · [Host on a NAS](deploy/house_apps/README.md) · [Outtake](https://github.com/robotdad/amplifier-smart-tool-outtake)
+[Project site](https://robotdad.github.io/peanut-gallery/) · [MIT license](LICENSE) · [Host on a NAS](deploy/house_apps/README.md) · [Outtake](https://github.com/robotdad/amplifier-smart-tool-outtake)
 
 For an open-ended joke, chat can offer three scenes and original captions. Ask for “scene two with caption three” to combine them. The private dialogue index in the gallery data directory uses adjacent English-tagged SRTs, unambiguous movie-folder English subtitles, and supplemental captions. Search results include the surrounding dialogue. Embedded-only tracks can be searched for a known title; bitmap subtitles require explicit OCR.
 

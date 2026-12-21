@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff6df">
+  <meta name="description" content="Make reaction GIFs from your own movies and shows. Find a line, change the caption, and send the result to the family chat.">
+  <title>Peanut Gallery · Unsolicited commentary, on repeat.</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a class="brand" href="./"><img src="assets/mark.svg" width="48" height="48" alt="">Peanut Gallery</a><a href="https://github.com/robotdad/peanut-gallery">GitHub ↗</a></header>
+<main>
+  <section class="hero" aria-labelledby="intro">
+    <div><h1 id="intro">Unsolicited<br>commentary,<br><em>on repeat.</em></h1>
+      <p class="lede">Make reaction GIFs from your own movies and shows. Tell Peanut Gallery the line you remember, or the joke you want to land.</p>
+      <div class="actions"><a class="button" href="https://github.com/robotdad/peanut-gallery#readme">Set up your gallery <span aria-hidden="true">→</span></a><a href="https://github.com/robotdad/peanut-gallery/releases">Releases</a></div>
+    </div>
+    <figure><div class="frame"><img id="scene" width="480" height="360" src="assets/wait-what.png" alt="An orange tabby caught in the act, captioned Wait, what?"></div>
+      <figcaption><strong>Sticker reel</strong><a id="download" href="assets/wait-what.gif" download>Save GIF ↓</a></figcaption>
+      <div id="controls" hidden><div class="choices" aria-label="Choose a sticker" role="group">
+        <button data-key="wait-what" aria-pressed="true">Wait, what?</button>
+        <button data-key="five-more-minutes" aria-pressed="false">Five more minutes</button>
+        <button data-key="im-out" aria-pressed="false">I’m out</button>
+      </div><button id="playback" type="button">Play</button></div>
+    </figure>
+  </section>
+  <section class="how"><h2>From a half-remembered line to the group chat.</h2>
+    <div class="steps">
+      <article><h3>Find the bit</h3><p>“IT won’t let me install packages.” Give chat the predicament and ask for scenes and caption ideas from your collection.</p></article>
+      <article><h3>Get the timing right</h3><p>Preview the cut and ask for another take. Keep the door slam, lose the shot after it, or let the look do all the talking.</p></article>
+      <article><h3>Send it</h3><p>Keep a GIF private or add it to the family gallery. Browse your favorites, then copy a GIF or share it into a message.</p></article>
+    </div>
+  </section>
+</main>
+<footer><span>Peanut Gallery</span><a href="https://github.com/robotdad/peanut-gallery/blob/main/LICENSE">MIT license</a></footer>
+<script src="reel.js"></script>
+</body>
+</html>
