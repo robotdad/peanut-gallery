@@ -110,7 +110,7 @@ function updateDraftList(){
   const select=$("#draftList")
   select.replaceChildren()
   for(const [id,{draft,phase}] of drafts){
-    const name=draft.log?.find(m=>m.mine)?.text||draft.original?.title||draft.typed||"New GIF"
+    const name=draft.takes?.at(-1)?.title||draft.recover?.title||draft.log?.find(m=>m.mine)?.text||draft.original?.title||draft.typed||"New GIF"
     select.add(new Option(phase+" · "+name,id,false,id===selectedDraft))
   }
   $("#resumeDrafts").hidden=!drafts.size
@@ -125,11 +125,19 @@ function openDraft(id){
   }
   show(entry.draft.original?"Edit GIF":"Make a GIF","","conversation")
   inside.append(entry.root)
+  entry.reveal?.()
   selectedDraft=id
   $(".draftBar").hidden=false
   updateDraftList()
 }
-$("#newDraft").onclick=()=>maker("Idea",{query:""})
+$("#newDraft").onclick=()=>{
+  const active=drafts.get(selectedDraft)
+  if(active?.root?.isConnected&&!active.draft.original&&!active.draft.typed&&!active.draft.log?.length){
+    active.root.querySelector("textarea")?.focus()
+    return
+  }
+  maker("Idea",{query:""})
+}
 $("#draftList").onchange=e=>openDraft(e.target.value)
 $("#resumeDrafts").onclick=()=>openDraft(selectedDraft||drafts.keys().next().value)
 function forgetDraft(id){
@@ -163,7 +171,10 @@ function closeStudio(){
 $("#galleryBack").onclick=closeStudio
 window.addEventListener("popstate",()=>{
   if(!history.state?.studio)leaveStudio()
-  else if(studio.hidden)maker()
+  else if(studio.hidden){
+    if(drafts.size)openDraft(selectedDraft||drafts.keys().next().value)
+    else maker()
+  }
 })
 function show(title, content, type=""){
   $(".draftBar").hidden=true
@@ -286,7 +297,12 @@ function bindTransfer(root,i,ready){
       const prior=feedback?.textContent, hidden=feedback?.hidden
       if(feedback){
         feedback.hidden=false
-        feedback.textContent="Choose Messages or another app. You can also download the GIF and attach it yourself."
+        feedback.textContent="Choose an app to send your GIF, or "
+        const fallback=document.createElement("a")
+        fallback.href="/g/"+i.id+"?download=true"
+        fallback.download=fileTitle(i)+".gif"
+        fallback.textContent="download it to attach yourself"
+        feedback.append(fallback,".")
       }
       try{await picker}
       finally{
@@ -472,7 +488,7 @@ function focusGif(i,hint="",ready){
   const primary=state.file_copy?copyButton:sendButton||download
   const alternatives=[copyButton,sendButton,download].filter(action=>action!==primary).join("")
   show(i.title,'<div class="stack"><img class="big" src="/g/'+i.id+'" alt="'+esc(i.title)+'"><p>'+
-    (i.example?esc(i.by):state.workstation?(i.mine_only?"Mine only":"Made here"):(i.shared?"In the family gallery":"Only you can see this")+" · "+esc(i.by))+
+    (i.example?esc(i.by):state.workstation?(i.mine_only?"Mine only":"Made here"):(i.archived&&i.shared?"Hidden from the family gallery":i.shared?"In the family gallery":"Only you can see this")+" · "+esc(i.by))+
     (i.protected?" · Kept in Favorites":i.hidden?" · Hidden":"")+'</p>'+
     (!hint&&!canSend&&!state.file_copy?'<small>To text this GIF, download it and attach it to your message.</small>':"")+
     '<p id="transferHint" role="status" '+(hint?"":"hidden")+'>'+esc(hint)+'</p>'+

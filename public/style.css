@@ -422,3 +422,5 @@ nav button[data-tab][aria-pressed=true]{border-color:var(--accent);color:var(--a
 .draftBar button,#resumeDrafts{min-height:44px;white-space:nowrap}
 #closeDraft{width:44px;font-size:24px;color:var(--quiet)}
 #resumeDrafts{margin-bottom:10px}
+
+:is(dialog,#studio) #error{background:#ffe1e3;color:#721d31}

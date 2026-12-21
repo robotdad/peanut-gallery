@@ -41,6 +41,11 @@ function gifChat(root,draft,run=false){
   const progress=$("#editProgress"), sample=$("#sample"), undo=$("#undo")
   let busy=false, request=uuid()
   const bottom=()=>{feed.scrollTop=feed.scrollHeight}
+  entry.reveal=()=>{
+    if(root.isConnected&&latest()?.blob){
+      requestAnimationFrame(()=>{if(root.isConnected)bottom()})
+    }
+  }
   function bubble(text,mine=false,target=messages){
     const msg=document.createElement("div")
     msg.className="chatLine"+(mine?" me":"")
