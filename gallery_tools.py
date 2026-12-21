@@ -99,6 +99,10 @@ class GalleryTools:
             self.data.cut=versions.Cut(start=start,end=pick["end"],caption=caption)
             self.result={"matches":dict(ready=[pick],leads=[],missing=[],indexed=0,partial=False)}
             return {"selected":label,"video_start":start+offset,"video_end":end+offset}
+        if name=="read_clip_subtitles":
+            if not self.data.media or self.data.media.kind!="youtube" or not self.data.cut:
+                raise HTTPException(422,"Select a YouTube excerpt first.")
+            return reels.clip_transcript(self.user["uid"],self.data.media.source,self.data.cut)
         if name == "replace_printed_word":
             import server
             cut, media = self.data.cut, self.data.media
@@ -115,8 +119,6 @@ class GalleryTools:
                 edit = server.Edit(**cut.model_dump(), **media.model_dump(), title="Moving word",
                                    request_id=uuid.uuid4().hex)
                 base = reels.make_plan(tool, edit)
-                if base.surface_text and text==base.surface_text.text:
-                    raise HTTPException(422,"The card already shows this word. This tool cannot resize its lettering. Apply the requested subtitle separately with edit_current.")
                 try:
                     plan = tool.replace_surface_text(base, text, original)
                 except reels.OuttakeError as exc:

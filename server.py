@@ -191,7 +191,7 @@ async def boundary(req: Request, call_next):
                 or req.headers.get("origin", ORIGIN or "http://" + host) != (ORIGIN or "http://" + host)):
             return Response(status_code=403)
         size = req.headers.get("content-length", "")
-        limit = 1024*1024+4096 if req.url.path=="/api/drafts" else 16000
+        limit = 1024*1024+4096 if req.url.path in ("/api/drafts","/api/clip-transcript") else 16000
         if not size.isdigit() or int(size) > limit:
             return Response(status_code=413)
     res = await call_next(req)
@@ -653,6 +653,16 @@ chat_slots = threading.BoundedSemaphore(4)
 class Selection(Model):
     kind: Literal["Movies", "TV", "youtube", "gif"]
     source: str = Field(pattern=r"^source_[a-f0-9]{64}$")
+
+
+class ClipTranscript(Model):
+    source: str = Field(pattern=r"^source_[a-f0-9]{64}$")
+    transcript: str = Field(min_length=1,max_length=500000)
+
+
+@app.post("/api/clip-transcript")
+def attach_transcript(data: ClipTranscript,user: User):
+    return reels.clip_transcript(user["uid"],data.source,upload=data.transcript)
 
 
 class Turn(Model):

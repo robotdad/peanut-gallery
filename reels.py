@@ -270,6 +270,76 @@ def excerpt_sheet(path,offset,*,seek=0,duration=20,fps=2):
                            for i in range(len(raw)//size)])
 
 
+def transcript_rows(raw, video):
+    """Read a timestamped YouTube transcript exported by a browser."""
+    if not re.search(r"^Video ID: "+re.escape(video)+r"\s*$",raw,re.M):
+        raise HTTPException(422,"Choose the transcript exported for this video.")
+    entries=[]
+    for stamp,words in re.findall(r"^\[(\d+(?::\d{1,2}){1,2})\]\s+([^\r\n]+)",raw,re.M):
+        seconds=0
+        for field in stamp.split(":"):
+            seconds=seconds*60+int(field)
+        entries.append((seconds,words.strip()))
+    return [(t,entries[i+1][0] if i+1<len(entries) else t+3,line)
+            for i,(t,line) in enumerate(entries)]
+
+
+def clip_transcript(uid,sid,cut=None,upload=None):
+    tool=library(uid,"youtube")
+    info=tool.source_details(sid,fingerprint_source=False)["source"]
+    folder=Path(info["path"]).parent
+    meta=folder/"source.json"
+    if not meta.is_file():
+        raise HTTPException(422,"The original video link is unavailable for this clip.")
+    record=json.loads(meta.read_text())
+    key=record["video"]
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{11}",key):
+        raise HTTPException(422,"Invalid video reference.")
+    offset=record["start"]
+    cache=folder/"dialogue.json"
+    if upload is not None:
+        rows=transcript_rows(upload,key)
+        origin="Imported YouTube transcript"
+    elif cache.is_file():
+        saved=json.loads(cache.read_text())
+        rows,origin=saved["rows"],saved["origin"]
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                subprocess.run(["yt-dlp","--ignore-config","--no-playlist","--no-cache-dir",
+                    "--skip-download","--write-subs","--write-auto-subs","--sub-langs","en",
+                    "--sub-format","json3","--socket-timeout","8","--retries","1","-o","video.%(ext)s",
+                    "https://www.youtube.com/watch?v="+key],cwd=tmp,timeout=35,check=True,
+                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                track=Path(tmp)/"video.en.json3"
+                if not track.is_file() or track.stat().st_size>4*1024**2:
+                    raise ValueError()
+                rows=[]
+                for event in json.loads(track.read_text(encoding="utf8"))["events"]:
+                    line="".join(s.get("utf8","") for s in event.get("segs",[])).strip()
+                    if line and "dDurationMs" in event:
+                        t=event["tStartMs"]/1000
+                        rows.append((t,t+event["dDurationMs"]/1000,line))
+                origin="YouTube English captions"
+            except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+                raise HTTPException(422,"Couldn’t retrieve the video’s timed captions. You can attach its exported transcript to this draft.") from None
+    rows=[(a,b,line) for a,b,line in rows if b>a and b>offset and a<offset+info["duration"]]
+    if not rows:
+        raise HTTPException(422,"No subtitle cues overlap this excerpt.")
+    if upload is not None or not cache.exists():
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            staged=Path(tmp)/"dialogue.json"
+            staged.write_text(json.dumps(dict(rows=rows,origin=origin)),encoding="utf8")
+            staged.replace(cache)
+    if cut is None:
+        return {"cues":len(rows)}
+    begin=offset+cut.start
+    end=offset+cut.end
+    return {"source":origin,"clock":"seconds relative to this GIF",
+            "cues":[dict(start=round(max(a,begin)-begin,3),end=round(min(b,end)-begin,3),text=line)
+                    for a,b,line in rows if b>begin and a<end][:40]}
+
+
 def fetch(uid, link, start):
     """Reuse a private 20s excerpt. Never use arbitrary URLs, filenames, cookies or config."""
     key = youtube_id(link)

@@ -135,6 +135,23 @@ class Troop(unittest.TestCase):
         self.assertEqual(reopened["lines"],lines)
         self.assertFalse(reopened["flattened"])
 
+    def test_imported_video_transcript_uses_cut_relative_times(self):
+        uid=self.owner.get("/api/gallery").json()["draft_owner"]
+        folder=self.root/"people"/uid/"imports"/("c"*32)
+        folder.mkdir(parents=True)
+        shutil.copyfile(self.clip,folder/"clip.mp4")
+        key="abcdefghijk"
+        (folder/"source.json").write_text(json.dumps(dict(video=key,start=24)))
+        sid=reels.resolve(reels.library(uid,"youtube"),folder,"clip.mp4")
+        raw="YouTube transcript\nVideo ID: abcdefghijk\n[0:23] First\n[0:26] Here it is\n[0:29] Next"
+        url="/api/clip-transcript"
+        self.assertEqual(self.owner.post(url,json=dict(source=sid,transcript=raw)).status_code,200)
+        self.assertNotEqual(self.guest.post(url,json=dict(source=sid,transcript=raw)).status_code,200)
+        cut=versions.Cut(start=1,end=3)
+        self.assertEqual(reels.clip_transcript(uid,sid,cut)["cues"],
+                         [dict(start=0,end=1,text="First"),dict(start=1,end=2,text="Here it is")])
+        self.assertEqual(self.owner.post(url,json=dict(source=sid,transcript=raw.replace(key,"differentID"))).status_code,422)
+
     def test_versions_favorites_review_and_private_deletion(self):
         admin, author = self.owner, self.guest
         reader = self.enterContext(self.client())

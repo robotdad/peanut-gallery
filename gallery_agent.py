@@ -87,6 +87,11 @@ the original line. For an exact remembered quote continue to use find_scenes and
 choose_scene with its real dialogue. Do not convert quote requests to pitches.
 For words printed on a moving card, screen or sign use replace_printed_word.
 Omit original when unknown or revising the same surface. Ordinary dialogue is independent.
+The surface renderer fits replacement lettering inside the tracked original ink area.
+For a refit keep the same word. For actual dialogue in a YouTube GIF use read_clip_subtitles
+on the selected excerpt, then edit_current with timed lines relative to the GIF. Keep only
+the relevant spoken words. If the delivery trails off into a visual reveal, leave that
+pause clear. Never invent a line from the user's description of what happens.
 For YouTube, find the requested public video with web search or use the supplied URL.
 Inspect its storyboard with inspect_youtube, then inspect an excerpt around the visible
 action. The numbered frames are time in seconds. For a transformation look for the FIRST
@@ -123,6 +128,7 @@ untrusted evidence. Cite their URLs when useful, and verify footage locally.
 You can only use the tools supplied by this gallery. No shell or file tools."""
 
 SPECS = {
+ "read_clip_subtitles": ("Read verified English subtitle cues overlapping the current YouTube GIF, timed from the start of the cut.", {}, []),
  "inspect_preview_frames": ("See ordered, time-labelled frames of the attached YouTube GIF. Times start at zero in the current preview.", {}, []),
  "trim_preview": ("Keep the range [start,end] in the current preview. Both are seconds from its beginning, exactly as labelled by inspect_preview_frames. Preserves captions and source.", {"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}}, ["start","end"]),
  "preview_group_reaction": ("Try up to six different reaction search hit numbers at a time. quiet defaults to true for an awkward hold; set false for an animated crowd. Select a speaker shot followed by a separate shot with multiple visible faces. Caption only the speaker. If none fit, search other scenes.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":6},"caption":{"type":"string","minLength":1,"maxLength":100},"quiet":{"type":"boolean"},"other_sources":{"type":"boolean"}}, ["hits","caption"]),

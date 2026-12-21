@@ -27,7 +27,8 @@ function gifChat(root,draft,run=false){
     '<div id="currentTake" hidden><div class="take"><small id="takeName"></small>'+
     '<button id="manual">Adjust timing or text</button><button id="undo" hidden>Undo</button></div>'+
     '<small hidden class="cutNote">The original lettering is baked in. I can trim this GIF or add a caption.</small>'+
-    '<div class="preview"><img id="sample" alt="Current GIF"></div></div>'+
+    '<div class="preview"><img id="sample" alt="Current GIF"></div>'+
+    '<details id="transcript" hidden><summary>Add a video transcript</summary><label>Timestamped YouTube transcript <input type="file" accept=".txt,text/plain"></label><small role="status"></small></details></div>'+
     '<div id="reply"></div><p id="editProgress" role="status" hidden></p></div>'+
     '<div id="followups" aria-live="polite" hidden></div>'+
     '<div class="composer">'+
@@ -41,6 +42,18 @@ function gifChat(root,draft,run=false){
   const input=root.querySelector("textarea"), send=$(".writeMessage button"), feed=$(".chatFeed")
   const messages=$("#messages"), examples=$("#examples"), list=$("#pitches"), reply=$("#reply")
   const progress=$("#editProgress"), sample=$("#sample"), undo=$("#undo")
+  const transcript=$("#transcript")
+  transcript.querySelector("input").onchange=async event=>{
+    const file=event.target.files[0],take=latest()
+    if(!file||take?.source.kind!=="youtube")return
+    const status=transcript.querySelector("small")
+    try{
+      if(file.size>500000)throw Error("Choose a transcript smaller than 500 KB.")
+      const result=await api("clip-transcript",{source:take.source.source,transcript:await file.text()})
+      status.textContent=result.cues+" timed cues ready for chat."
+    }catch(error){status.textContent=error.message}
+    event.target.value=""
+  }
   let busy=false, takingNotes=false, request=uuid()
   const bottom=()=>{feed.scrollTop=feed.scrollHeight}
   entry.reveal=()=>{
@@ -167,6 +180,7 @@ function gifChat(root,draft,run=false){
     if(previewURL)URL.revokeObjectURL(previewURL)
     previewURL=null
     const take=latest()
+    transcript.hidden=take?.source.kind!=="youtube"
     $("#currentTake").hidden=!take&&!original
     if(!take&&!original)return
     if(take?.blob)previewURL=URL.createObjectURL(take.blob)
