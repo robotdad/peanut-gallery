@@ -310,6 +310,20 @@ class Troop(unittest.TestCase):
         self.assertEqual(silent["numbered_options"][0]["suggested_caption"],"")
         self.assertEqual(tools.result["matches"]["ready"][0]["captions"],[""])
 
+    def test_adjacent_shot_replaces_a_captioned_cut(self):
+        uid={"uid":"probe"}
+        tool=reels.library("probe","Movies")
+        pick=tool.catalog(title="Tiny Reel")["sources"][0]
+        turn=server.Turn(query="Keep the reaction after the line",duration=3,
+            cut=dict(start=.3,end=1.2,caption="Hello"),media=dict(kind="Movies",source=pick["id"]))
+        with patch("vision.locate",return_value=(.35,-.1)) as locate:
+            result=gallery_tools.GalleryTools(turn,uid).invoke("edit_current",{"change":{
+                "keep_shot":"the listener", "search_adjacent":"after", "caption":""}})
+        window=locate.call_args.args[1]
+        self.assertAlmostEqual(window.start,.95)
+        self.assertEqual(window.end,3)
+        self.assertEqual((result["preview"]["start"],result["preview"]["end"],result["preview"]["caption"]),(1.3,2.9,""))
+
     def test_agent_chat_preserves_reply_and_access_boundary(self):
         with patch("server.idea_provider",return_value="codex"), patch("gallery_tools.local") as run:
             async def respond(context,tools):

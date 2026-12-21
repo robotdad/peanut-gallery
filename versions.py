@@ -44,6 +44,7 @@ class Change(Fields):
     question: str = Field(default="", max_length=180)
     suggestions: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=4)
     keep_shot: str = Field(default="", max_length=120)
+    search_adjacent: Literal["before","after"] | None = None
     remove_shot: str = Field(default="", max_length=120)
     shot_edge: Literal["start", "end"] | None = None
     brief: ideas.Brief | None = None

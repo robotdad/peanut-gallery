@@ -144,11 +144,11 @@ def locate(path, cut, description, remove, *, edge=None):
                 raise HTTPException(422, "I couldn’t isolate that shot. Describe what you want to keep instead.")
             a,b = ranges[peak]
             threshold = scores[peak] - min(.025, np.ptp(scores)*.45)
-            for i in range(peak-1, -1, -1):
+            for i in range(peak-1, -1, -1) if continuous else ():
                 if scores[i] < threshold:
                     break
                 a = ranges[i][0]
-            for i in range(peak+1, len(ranges)):
+            for i in range(peak+1, len(ranges)) if continuous else ():
                 if scores[i] < threshold:
                     break
                 b = ranges[i][1]
@@ -156,8 +156,14 @@ def locate(path, cut, description, remove, *, edge=None):
                 raise HTTPException(422, f"I couldn’t isolate that at the {edge}. Which part should I keep?")
         start = float(a)/FPS
         end = duration if b == len(frames) else float(b)/FPS
+        if not continuous and not remove and end-start>.45:
+            # The sampled boundary can land a source frame into the next shot.
+            if a: start+=1/FPS
+            if b<len(frames): end-=1/FPS
         if remove:
             start,end = (0, start) if start >= duration-end else (end, duration)
+        elif end-start < .65:
+            raise HTTPException(422, "Only a flash of that subject is in this cut. Try keep_shot with search_adjacent before or after for a readable reaction.")
         if end-start < .15:
             raise HTTPException(422, "That’s most of this clip. What should the loop focus on?")
         return start, round(end-duration, 3)

@@ -204,13 +204,25 @@ class GalleryTools:
             if not self.data.cut:
                 raise ValueError("No current GIF")
             change=versions.Change.model_validate(args["change"])
+            if change.search_adjacent and not change.keep_shot:
+                raise HTTPException(422, "Name the nearby shot to keep.")
             if change.keep_shot or change.remove_shot:
                 if not self.data.media or (change.keep_shot and change.remove_shot):
                     raise ValueError("One shot edit at a time")
                 tool=reels.library(self.user["uid"],self.data.media.kind)
                 source=tool.source_details(self.data.media.source,fingerprint_source=False)["source"]
-                change.start_shift,change.end_shift=vision.locate(source["path"],self.data.cut,
-                    change.keep_shot or change.remove_shot,bool(change.remove_shot),edge=change.shot_edge)
+                current=self.data.cut
+                window=current.model_copy()
+                if change.search_adjacent=="after":
+                    window.start=max(current.start,current.end-.25)
+                    window.end=min(source["duration"],current.end+5)
+                elif change.search_adjacent=="before":
+                    window.start=max(0,current.start-5)
+                    window.end=min(current.end,current.start+.25)
+                a,b=vision.locate(source["path"],window,change.keep_shot or change.remove_shot,
+                                bool(change.remove_shot),edge=change.shot_edge)
+                change.start_shift=window.start+a-current.start
+                change.end_shift=window.end+b-current.end
             cut=versions.apply(self.data,change)
             self.data.cut=cut
             if "matches" in self.result:

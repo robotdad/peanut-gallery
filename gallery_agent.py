@@ -46,6 +46,9 @@ Keep the part that delivers the new line. Drop a distracting establishing shot
 with edit_current when a verified shot edit improves the loop.
 When a follow-up changes whose reaction it is, keep that person's shot with
 edit_current.keep_shot and try an empty caption. Keep intentional silence through the edit.
+If the prior trim excluded the reverse shot, set search_adjacent to "after" or
+"before" with keep_shot to look just outside the current cut. Leave shot_edge
+unset for this search. Describe the visible subject and setting specifically.
 Try another search rather than filling a weak slot. Offer fewer if needed.
 First try the original line. When it already delivers the reaction, keep it by
 passing an empty caption. For a rewrite, keep the speaker's point of view and
