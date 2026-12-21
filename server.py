@@ -40,6 +40,7 @@ COOKIE = "loop_troop"
 SESSION = 30 * 86400
 WORKSTATION = False
 HOSTED = False
+HOSTED_MEMBERS = set()
 CODEX_IDEAS = False
 WARM_LIBRARY = False
 OPERATOR = {"uid": "workstation", "name": "You", "owner": True}
@@ -585,7 +586,8 @@ def recipients(user: User):
     if WORKSTATION:
         return []
     with db() as con:
-        return [dict(r) for r in con.execute("SELECT uid,name FROM users WHERE uid!=? ORDER BY name COLLATE NOCASE",(user["uid"],))]
+        return [dict(r) for r in con.execute("SELECT uid,name FROM users WHERE uid!=? ORDER BY name COLLATE NOCASE",(user["uid"],))
+                if not HOSTED or r["uid"] in HOSTED_MEMBERS]
 
 
 class Delivery(Model):
@@ -595,7 +597,7 @@ class Delivery(Model):
 
 @app.post("/api/send-copy/{key}")
 def send_copy(key: str,data: Delivery,user: User):
-    if WORKSTATION or data.recipient==user["uid"]:
+    if WORKSTATION or data.recipient==user["uid"] or (HOSTED and data.recipient not in HOSTED_MEMBERS):
         raise HTTPException(422,"Choose another member.")
     with reels.work, db() as con:
         row,_=lookup(con,key,user)
@@ -625,6 +627,7 @@ def send_copy(key: str,data: Delivery,user: User):
                         shutil.copyfile(source,staged)
                         staged.replace(dest/"clip.mp4")
                 plan["source"]["path"]=str(dest/"clip.mp4")
+                (dest/"saved-source").touch()
                 break
         saved=con.execute("SELECT settings FROM versions WHERE id=?",(key,)).fetchone()
         settings=json.loads(saved["settings"]) if saved else {}
@@ -907,7 +910,7 @@ def render(data: Edit, user: User):
                         data.hide_parent = "gallery" if own and status["manage"] else "me"
         tool = reels.library(uid, data.kind)
         receipt = tool.render(reels.make_plan(tool, data))
-        if data.kind in ("gif","youtube"):
+        if data.kind == "gif" or (data.kind == "youtube" and data.surface_plan):
             (Path(receipt["plan"]["source"]["path"]).parent / "saved-source").touch()
         key = receipt["artifact_id"]
         with db() as con:

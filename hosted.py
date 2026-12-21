@@ -24,6 +24,7 @@ def configure(config):
     if not members or not any(u["owner"] for u in members.values()):
         raise ValueError("Missing owner")
     server.HOSTED = True
+    server.HOSTED_MEMBERS = {u["uid"] for u in members.values()}
     server.WARM_LIBRARY = True
     server.setup()
     with server.db() as con:
