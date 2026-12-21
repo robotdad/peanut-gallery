@@ -35,6 +35,8 @@ class GalleryTools:
         self.room_hits=None
         self.result={}
         self.calls=[]
+        self.edit_recovery=None
+        self.last_inspection=None
         self.trace_id=uuid.uuid4().hex
 
     def trace(self,event,**fields):
@@ -44,8 +46,15 @@ class GalleryTools:
         started=time.monotonic()
         failure={}
         try:
-            return self._invoke(name,args)
+            value=self._invoke(name,args)
+            if name=="inspect_cut":
+                self.last_inspection=value
+            if name in ("edit_current","trim_preview"):
+                self.edit_recovery=None
+            return value
         except Exception as exc:
+            if name in ("edit_current","trim_preview") and (isinstance(exc,ValidationError) or isinstance(exc,HTTPException) and exc.status_code==422):
+                self.edit_recovery=tool_error(exc)
             frame=exc.__traceback__
             while frame.tb_next:
                 frame=frame.tb_next
@@ -445,8 +454,10 @@ class GalleryTools:
             if change.search_adjacent and not change.keep_shot:
                 raise HTTPException(422, "Name the nearby shot to keep.")
             if change.keep_shot or change.remove_shot:
-                if not self.data.media or (change.keep_shot and change.remove_shot):
-                    raise ValueError("One shot edit at a time")
+                if not self.data.media:
+                    raise HTTPException(422,"Select a clip before editing its shots.")
+                if change.keep_shot and change.remove_shot:
+                    raise HTTPException(422,"Both keep_shot and remove_shot were supplied. Use only keep_shot for the subject to retain, or omit both and use the inspected source times: start_shift = desired start minus current_start, end_shift = desired end minus current_end. Retry the edit now.")
                 tool=reels.library(self.user["uid"],self.data.media.kind)
                 source=tool.source_details(self.data.media.source,fingerprint_source=False)["source"]
                 current=self.data.cut
@@ -490,6 +501,16 @@ class GalleryTools:
         raise ValueError("Unknown tool")
 
 
+def tool_error(exc):
+    if isinstance(exc,ValidationError):
+        issues=[".".join(map(str,issue["loc"])) + ": " + issue["msg"]
+                for issue in exc.errors(include_input=False)[:6]]
+        return "Correct these fields and retry the edit: " + "; ".join(issues)
+    if isinstance(exc,HTTPException):
+        return exc.detail
+    return "The operation did not complete."
+
+
 def request(context,tools):
     import socket
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as sock:
@@ -509,10 +530,7 @@ def request(context,tools):
                 value=tools.invoke(message["tool"],message["arguments"])
                 send({"output":value})
             except Exception as e:
-                detail=e.detail if isinstance(e,HTTPException) else "The operation did not complete."
-                if isinstance(e,ValidationError):
-                    detail="Invalid edit fields. Use start_shift/end_shift for relative trims, and lines of {start,end,text} relative to the new start. Use join_beats for a sequence."
-                send({"error":detail})
+                send({"error":tool_error(e)})
         raise RuntimeError("Agent tool limit exceeded")
 
 
@@ -521,7 +539,7 @@ async def local(context,tools):
     async def call(name,args):
         try:
             return await asyncio.to_thread(tools.invoke,name,args)
-        except HTTPException as exc:
-            return {"error": exc.detail}
+        except (HTTPException,ValidationError) as exc:
+            return {"error": tool_error(exc)}
     reply=await asyncio.wait_for(gallery_agent.run(context,call),timeout=180)
     return dict(**tools.result,reply=reply)

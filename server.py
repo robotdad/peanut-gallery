@@ -716,9 +716,16 @@ def chat(data: Turn, user: User, key: str | None = None):
         if HOSTED:
             if not ideas.WORKER.is_socket():
                 raise HTTPException(503,"Chat is offline. Check the agent service.")
-            result=gallery_tools.request(context,tools)
+            run_turn=gallery_tools.request
         else:
-            result=asyncio.run(gallery_tools.local(context,tools))
+            def run_turn(context,tools):
+                return asyncio.run(gallery_tools.local(context,tools))
+        result=run_turn(context,tools)
+        if tools.edit_recovery and not tools.result and len(tools.calls)<15:
+            tools.trace("edit_recovery")
+            recovery=dict(context,edit_error=tools.edit_recovery,last_inspection=tools.last_inspection,
+                          recovery_instruction="Continue the original edit. Correct the rejected arguments and apply it. Use inspected times for a continuous cut. If the footage cannot support it, explain the specific missing beat.")
+            result=run_turn(recovery,tools)
         tools.trace("turn_end",changed=bool(result.get("cut") or result.get("matches")),calls=len(tools.calls))
         return {**result,"trace_id":tools.trace_id}
     except HTTPException as exc:

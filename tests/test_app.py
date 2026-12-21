@@ -471,6 +471,25 @@ class Troop(unittest.TestCase):
         with self.assertRaises(ValueError):
             tools.invoke("edit_current",{"change":{"shared":True}})
 
+    def test_recover_rejected_shot_edit_before_returning_to_chat(self):
+        data=server.Turn(query="Keep the speaker and cut the reflection",provider="codex",
+                         media=dict(kind="Movies",source="source_"+"a"*64),
+                         cut=dict(start=1,end=3,caption="Hello"), duration=5)
+        def run(context,tools):
+            if "edit_error" in context:
+                self.assertIn("Both keep_shot and remove_shot",context["edit_error"])
+                tools.invoke("edit_current",{"change":{"end_shift":-.4}})
+                return dict(tools.result,reply="Kept the speaker.")
+            with self.assertRaises(server.HTTPException):
+                tools.invoke("edit_current",{"change":{"keep_shot":"speaker","remove_shot":"reflection"}})
+            return {"reply":"Tool failed."}
+        with patch.object(server,"HOSTED",True), patch.object(server,"idea_provider",return_value="codex"), patch.object(ideas,"WORKER") as worker, patch.object(gallery_tools,"request",side_effect=run) as request:
+            worker.is_socket.return_value=True
+            result=server.chat(data,{"uid":"probe"})
+        self.assertEqual(request.call_count,2)
+        self.assertEqual(result["cut"]["end"],2.6)
+        self.assertEqual(result["cut"]["caption"],"Hello")
+
     def test_caption_can_end_before_the_reaction_on_a_new_gif(self):
         data=server.Turn(query="a demand followed by a silent stare")
         tools=gallery_tools.GalleryTools(data,{"uid":"probe"})
