@@ -6,7 +6,7 @@ Make reaction GIFs with Outtake. Search titles and punchlines, click a movie nam
 
 [Project site](https://robotdad.github.io/peanut-gallery/) · [MIT license](LICENSE) · [Host on a NAS](deploy/house_apps/README.md) · [Outtake](https://github.com/robotdad/amplifier-smart-tool-outtake)
 
-For an open-ended joke, chat can offer three scenes and original captions. Ask for “scene two with caption three” to combine them. The private dialogue index in the gallery data directory uses adjacent English-tagged SRTs, unambiguous movie-folder English subtitles, and supplemental captions. Search results include the surrounding dialogue. Embedded-only tracks can be searched for a known title; bitmap subtitles require explicit OCR.
+For an open-ended joke, chat can offer three scenes and original captions. Ask for “scene two with caption three” to combine them. The private dialogue index in the gallery data directory uses adjacent English-tagged SRTs, unambiguous movie-folder English subtitles, and supplemental captions. Search results include the surrounding dialogue. The background indexer fills gaps from embedded English text or uses local Tesseract OCR for DVD, PGS and DVB subtitle images. Timed transcripts are cached under the gallery data directory in `embedded/`; an unchanged video reuses its results across restarts. The hosted image includes English OCR. A workstation needs Tesseract with English language data on its PATH for image tracks.
 
 For a moving card or sign, ask chat to change the printed word. On a short shot with dark text on plain light stock, Outtake reads and follows the lettering locally. A saved version reopens with its track, so “make that word rutabaga instead” keeps the dialogue and cut. If the source is a YouTube link, chat offers the clip for approval before importing it.
 
@@ -163,4 +163,4 @@ The phone tests check startup with the built-in mark alone, then add a temporary
 
 The integration suite uses disposable SDR footage, real subtitle hits, Outtake rendering, GIF decode, access checks, receipt recovery and a simulated network download with real FFmpeg processing. Provider calls are stubbed. The browser suite exercises two isolated accounts, invitations, phone and desktop layouts, re-captioning, timing, export, filtering, favorites and revocation. Neither suite proves live model access or live YouTube availability.
 
-For movies without searchable subtitles, put a verified SRT in the gallery data directory under `captions/Movies/` or `captions/TV/`, mirroring the video’s relative path and replacing the extension with `.srt`. These captions are available for family scene search.
+For movies without searchable subtitles, put a verified SRT in the gallery data directory under `captions/Movies/` or `captions/TV/`, mirroring the video’s relative path and replacing the extension with `.srt`. These captions are available for family scene search and take precedence over automatic extraction.

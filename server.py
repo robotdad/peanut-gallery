@@ -9,6 +9,7 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -139,8 +140,19 @@ async def lifespan(app):
                 await asyncio.to_thread(scenes.refresh_dialogue)
             await asyncio.sleep(1500)
     tasks = [asyncio.create_task(sweeper())]
+    async def embedded_index():
+        while True:
+            proc = await asyncio.create_subprocess_exec(sys.executable, str(Path(__file__).with_name("embedded.py")))
+            try:
+                await proc.wait()
+            finally:
+                if proc.returncode is None:
+                    proc.terminate()
+                    await proc.wait()
+            await asyncio.sleep(1500)
     if WARM_LIBRARY:
         tasks.append(asyncio.create_task(warm_library()))
+        tasks.append(asyncio.create_task(embedded_index()))
     try:
         yield
     finally:

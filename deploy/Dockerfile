@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-de
 RUN pip install --no-cache-dir fastapi==0.162.5 uvicorn==0.54.0 pydantic==2.14.3 av==17.1.0 pillow==12.3.0 PyYAML==6.0.3 yt-dlp numpy onnxruntime tokenizers \
     "outtake[surface] @ https://codeload.github.com/robotdad/amplifier-smart-tool-outtake/zip/261ee789478bc8292b53ccea4f4251fdbd3cf81d"
 RUN pip install --no-cache-dir faster-whisper==1.2.1
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && apt-get clean && find /var/lib/apt/lists -type f -delete
 WORKDIR /app
 COPY . .
 USER 20201:20201

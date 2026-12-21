@@ -258,11 +258,18 @@ class GalleryTools:
                         found.append((v,hit));used.add(v.path)
                     if len(found)==5:break
             # Check embedded subtitles only after narrowing the search to a title.
+            pending_images = []
             if title and not found:
                 for video in videos[:3]:
                     tool = reels.library(self.user["uid"], video.kind)
                     sid = scenes.source_id(self.user["uid"], video)
                     tracks = tool.source_details(sid, fingerprint_source=False)["caption_tracks"]
+                    if any(t["kind"]=="image" and t.get("language") in ("en","eng") for t in tracks):
+                        root = reels.media_root(video.kind)
+                        if not scenes.caption_source(video.path,
+                                {p.name.casefold():p for p in video.path.parent.glob("*.srt")},
+                                False,root,video.kind):
+                            pending_images.append(video.label)
                     tracks = [t for t in tracks if t["kind"] == "text" and t["id"] != "sidecar"]
                     tracks.sort(key=lambda t: t.get("language") not in ("eng", "en"))
                     for track in tracks[:3]:
@@ -283,6 +290,7 @@ class GalleryTools:
                         start=h["start"],end=h["end"],nearby=contexts[i]) for i,h in enumerate(self.hits)],
                     "selection_guidance":"For an echo or correction compare the occurrences and neighboring dialogue against the current take. Choose the distinct delivery before describing a replacement.",
                     "matching_titles":[v.label for v in videos[:8]] if title else [],
+                    "english_image_tracks_without_indexed_text":pending_images,
                     "partial":index.partial, "indexed":sum(bool(v.lines) for v in videos)}
         if name=="choose_scene":
             index=int(args["index"])-1

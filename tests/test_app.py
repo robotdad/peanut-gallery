@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageChops
 
 import ideas
+import embedded
 import gallery_tools
 import file_clipboard
 import reels
@@ -281,6 +282,19 @@ class Troop(unittest.TestCase):
         found=tools.invoke("find_scenes", {"title":"Tiny Reel","quote":"Coffee, please"})
         self.assertEqual(sorted(item["start"] for item in found["matches"]), [0,1.15])
         self.assertTrue(all("He repeats her order." in item["nearby"] for item in found["matches"]))
+
+    def test_index_embedded_text_and_reuse(self):
+        video = self.clip.parent / "Inside.mkv"
+        srt = self.clip.with_suffix(".srt")
+        subprocess.run(["ffmpeg","-v","error","-i",str(self.clip),"-i",str(srt),
+                        "-map","0:v","-map","1:s","-c","copy","-metadata:s:s:0","language=eng",
+                        str(video)],check=True)
+        embedded.sweep(video)
+        hits = scenes.reaction_hits(["Coffee, please"],within_title="Inside")
+        self.assertEqual(hits[0][1],(.5,1.9,"Coffee, please"))
+        self.assertEqual(hits[0][0].path,video)
+        with patch.object(embedded,"extract",side_effect=AssertionError("duplicate extraction")):
+            embedded.sweep(video)
 
     def test_agent_tools_use_real_dialogue_and_scoped_sources(self):
         data=server.Turn(query="coffee please",provider="codex")

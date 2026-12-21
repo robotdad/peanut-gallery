@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from outtake import OuttakeError
 
 import reels
+from embedded import cache_path
 from ideas import Pitch
 
 
@@ -134,19 +135,15 @@ def scan(roots):
                         pending.extend((child, depth+1) for child in children)
                     elif children:
                         index.partial = True
+                    siblings = {k+".srt":Path(v) for k,v in tracks.items()}
                     for path in videos:
                         video = Video(kind, path, path.relative_to(base).parts[0] if depth else "")
                         index.videos.append(video)
-                        entry = tracks.get(path.stem.casefold())
-                        # Optional supplemental captions live with gallery data.
-                        # Movie collections can stay mounted read-only.
-                        caption_base = real_base
-                        if entry is None:
-                            caption_base = reels.DATA / "captions" / kind
-                            entry = caption_base / path.relative_to(base).with_suffix(".srt")
-                            if not entry.is_file():
-                                continue
                         try:
+                            entry = caption_source(path,siblings,len(videos)==1,real_base,kind)
+                            if entry is None:
+                                continue
+                            caption_base = real_base if entry.is_relative_to(real_base) else reels.DATA
                             size = entry.stat(follow_symlinks=False).st_size
                         except OSError:
                             index.partial = True
@@ -307,6 +304,9 @@ def caption_source(video, siblings, singles, root, kind):
             (supplement / video.relative_to(root).with_suffix(".srt"), supplement)]:
         if candidate.is_file() and candidate.resolve().is_relative_to(allowed.resolve()):
             return candidate
+    cached = cache_path(video, kind)
+    if cached.is_file() and cached.resolve().is_relative_to((reels.DATA/"embedded"/kind).resolve()):
+        return cached
     return None
 
 
@@ -459,8 +459,8 @@ def reaction_hits(phrases, limit=6, *, within_title="", occurrences=False):
             path,track = Path(path),Path(track)
             try:
                 root = reels.media_root(kind).resolve()
-                if not path.resolve().is_relative_to(root) or not track.resolve().is_relative_to(
-                        root) and not track.resolve().is_relative_to((reels.DATA/"captions"/kind).resolve()):
+                if not path.resolve().is_relative_to(root) or not any(track.resolve().is_relative_to(base)
+                        for base in (root,(reels.DATA/"captions"/kind).resolve(),(reels.DATA/"embedded"/kind).resolve())):
                     continue
                 st=track.stat()
                 if stamp!=f"{st.st_mtime_ns}:{st.st_size}:{path.stat().st_mtime_ns}":
