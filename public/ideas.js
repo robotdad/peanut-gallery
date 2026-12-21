@@ -41,7 +41,7 @@ function showPitches(list,data,choose){
   }
   if(data.notice)line("p",data.notice)
   if(data.ready.length){
-    line("p",data.creative?"Try a pairing below, or ask for scene 2 with caption 3.":"Pick any line to try it, or tell me which scene you want.")
+    line("p",data.creative?(data.ready.length>1?"Pick a scene, or mix a scene and caption by number.":"Try this cut, or tell me what to change."):"Pick any line to try it, or tell me which scene you want.")
   }
   function card(pick){
     const el=document.createElement("article"), ready=pick.start!=null
@@ -61,12 +61,15 @@ function showPitches(list,data,choose){
       el.append(reason)
     }
     const choices=[...pick.captions]
-    if(ready||!choices.length)choices.push("")
+    const recommendedOriginal=data.creative&&choices.includes(pick.quote)
+    if(data.creative&&ready&&!recommendedOriginal)choices.push(pick.quote)
+    else if(!data.creative&&(ready||!choices.length))choices.push("")
     for(const caption of choices){
       const btn=document.createElement("button")
       btn.className="secondary pitchChoice"
-      btn.textContent=(caption&&data.creative?"Caption "+(data.ready.indexOf(pick)+1)+" · ":"")+ (caption||(ready?"Use the original line":"Choose a clip"))
-      act(btn,()=>choose({...pick,caption}))
+      const recommended=data.creative&&caption===pick.captions[0]
+      btn.textContent=(recommended?"Caption "+(data.ready.indexOf(pick)+1)+" · ":"")+(data.creative&&caption===pick.quote?"Keep the original line":data.creative&&!caption?"Play without text":caption||(ready?"Use the original line":"Choose a clip"))
+      act(btn,()=>choose({...pick,caption,silent:data.creative?!caption:pick.silent}))
       el.append(btn)
     }
     list.append(el)

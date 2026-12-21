@@ -188,7 +188,7 @@ function gifChat(root,draft,run=false){
     start=start??0
     end=Math.min(end??3,Math.floor(info.duration*1000)/1000)
     const title=(caption||pick.quote||label).slice(0,70)
-    const cut={start,end,surface_plan:pick.surface_plan||null,caption:pick.lines?.length?"":caption||quote.slice(0,100)||"",position:pick.position||"bottom",lines:pick.lines||[],subtitles:false}
+    const cut={start,end,surface_plan:pick.surface_plan||null,caption:pick.silent||pick.lines?.length?"":caption||quote.slice(0,100)||"",position:pick.position||"bottom",lines:pick.lines||[],subtitles:false}
     draft.unresolved=null
     await render({source,cut,title,label},answer)
   }
@@ -244,7 +244,7 @@ function gifChat(root,draft,run=false){
       if(result.mix){
         const {scene,caption}=result.mix
         const pick=ready[scene-1]
-        return choose({...pick,caption:caption?ready[caption-1].captions[0]:""},result.reply)
+        return choose({...pick,silent:caption>0&&!ready[caption-1].captions[0],caption:caption?ready[caption-1].captions[0]:""},result.reply)
       }
       if(result.reply&&!result.cut&&!result.matches)say(result.reply)
       if(result.youtube){

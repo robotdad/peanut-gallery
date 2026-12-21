@@ -12,6 +12,14 @@ import vision
 from fastapi import HTTPException
 
 
+def reaction_cut(hit):
+    start, end, _ = hit
+    start = round(max(0, start - .35), 3)
+    end = round(min(end + .55, start + 12), 3)
+    # Leave a beat for the viewer to register the picture before reading.
+    return start, end, max(0, min(100, int((end - start - .4) * 13)))
+
+
 class GalleryTools:
     def __init__(self,data,user):
         self.data,self.user=data,user
@@ -70,9 +78,24 @@ class GalleryTools:
                 candidate = (video,hit)
                 if candidate not in self.reactions:
                     self.reactions.append(candidate)
+                start,end,budget=reaction_cut(hit)
                 options.append(dict(hit=self.reactions.index(candidate)+1,title=video.label,
-                                    quote=hit[2],nearby=context))
+                                    quote=hit[2],nearby=context,seconds=round(end-start,2),
+                                    max_caption_characters=budget))
             return {"matches":options}
+        if name == "inspect_reactions":
+            hits=args["hits"]
+            descriptions=args["descriptions"]
+            if not 1<=len(hits)<=3 or not 1<=len(descriptions)<=4 or not all(isinstance(d,str) and 0<len(d)<=100 for d in descriptions):
+                raise HTTPException(422,"Inspect up to three hits against one to four visual descriptions.")
+            pictures=[]
+            for i in dict.fromkeys(hits):
+                if type(i) is not int or not 1<=i<=len(self.reactions):
+                    raise HTTPException(422,"Inspect a hit from this search.")
+                video,hit=self.reactions[i-1]
+                start,end,_=reaction_cut(hit)
+                pictures.append(dict(hit=i,**vision.audition(video.path,start,end,descriptions)))
+            return {"visual_comparisons":pictures}
         if name == "offer_scenes":
             choices=args["choices"]
             if not isinstance(choices,list) or not 1 <= len(choices) <= 3:
@@ -82,14 +105,22 @@ class GalleryTools:
                 index=choice["hit"]
                 if type(index) is not int or not 1 <= index <= len(self.reactions):
                     raise HTTPException(422, "Choose from this turn's reaction searches.")
-                video,(a,b,line)=self.reactions[index-1]
+                video,hit=self.reactions[index-1]
+                start,end,budget=reaction_cut(hit)
+                line=hit[2]
                 caption,reason=choice["caption"].strip(),choice["reason"].strip()
-                if video.path in used or not 0 < len(caption) <= 100 or not 0 < len(reason) <= 220:
+                silent=choice.get("silent",False)
+                if silent and caption:
+                    raise HTTPException(422, "Choose a silent reaction or a caption.")
+                text="" if silent else caption or line
+                if len(text) > budget:
+                    raise HTTPException(422, f"Hit {index} allows {budget} characters. Shorten the caption or find a different moment.")
+                if video.path in used or not 0 < len(reason) <= 220:
                     raise HTTPException(422, "Use different sources, a short caption and a brief reason.")
                 used.add(video.path)
                 ready.append(dict(kind=video.kind, source=scenes.source_id(self.user["uid"],video),
-                    label=video.label,title=video.label,quote=line,scene=reason,captions=[caption],
-                    start=round(max(0,a-.35),3),end=round(min(b+.55,max(0,a-.35)+12),3)))
+                    label=video.label,title=video.label,quote=line,scene=reason,captions=[text],
+                    start=start,end=end))
             self.result={"matches":dict(ready=ready,leads=[],missing=[],creative=True)}
             return {"numbered_options":[dict(number=i+1,title=p["label"],actual_line=p["quote"],
                     suggested_caption=p["captions"][0]) for i,p in enumerate(ready)]}
@@ -186,6 +217,7 @@ class GalleryTools:
                 pick=self.result["matches"]["ready"][0]
                 pick.update(start=cut.start,end=cut.end,position=cut.position,lines=[l.model_dump() for l in cut.lines])
                 pick["captions"]=[cut.caption] if cut.caption else []
+                pick["silent"]=not (cut.caption or cut.lines or cut.subtitles)
             else:
                 self.result={"cut":cut.model_dump()}
             return {"preview":cut.model_dump(),"seconds":round(cut.end-cut.start,3)}

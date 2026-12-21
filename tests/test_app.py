@@ -294,14 +294,21 @@ class Troop(unittest.TestCase):
         first=tools.invoke("search_reactions",{"phrases":["coffee"]})["matches"][0]
         second=tools.invoke("search_reactions",{"phrases":["permission denied"]})["matches"][0]
         self.assertIn("Coffee, please",first["nearby"])
+        with self.assertRaisesRegex(server.HTTPException,"Shorten"):
+            tools.invoke("offer_scenes",{"choices":[dict(hit=second["hit"],reason="A refusal.",
+                caption="One tiny package. A full committee hearing.")]})
         cards=tools.invoke("offer_scenes",{"choices":[
-            dict(hit=first["hit"],reason="A request.",caption="Just one more package."),
-            dict(hit=second["hit"],reason="A refusal.",caption="My ticket has a ticket.")]})["numbered_options"]
+            dict(hit=first["hit"],reason="A request.",caption=""),
+            dict(hit=second["hit"],reason="A refusal.",caption="Ticket closed.")]})["numbered_options"]
+        self.assertEqual(cards[0]["suggested_caption"],"Coffee, please")
         self.assertEqual([c["actual_line"] for c in cards],["Coffee, please","Permission denied."])
         options=[dict(label=c["title"],quote=c["actual_line"],caption=c["suggested_caption"]) for c in cards]
         follow=gallery_tools.GalleryTools(server.Turn(query="first scene, second caption",options=options),{"uid":"probe"})
         self.assertEqual(follow.invoke("mix_scene",{"scene":1,"caption":2})["text"],options[1]["caption"])
         self.assertEqual(follow.result["mix"],{"scene":1,"caption":2})
+        silent=tools.invoke("offer_scenes",{"choices":[dict(hit=first["hit"],reason="Hold the reaction.",caption="",silent=True)]})
+        self.assertEqual(silent["numbered_options"][0]["suggested_caption"],"")
+        self.assertEqual(tools.result["matches"]["ready"][0]["captions"],[""])
 
     def test_agent_chat_preserves_reply_and_access_boundary(self):
         with patch("server.idea_provider",return_value="codex"), patch("gallery_tools.local") as run:
