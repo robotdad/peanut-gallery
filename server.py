@@ -580,6 +580,61 @@ def remix(key: str, user: User):
         return reels.reopen(user["uid"], path, plan, settings)
 
 
+@app.get("/api/recipients")
+def recipients(user: User):
+    if WORKSTATION:
+        return []
+    with db() as con:
+        return [dict(r) for r in con.execute("SELECT uid,name FROM users WHERE uid!=? ORDER BY name COLLATE NOCASE",(user["uid"],))]
+
+
+class Delivery(Model):
+    recipient: str = Field(min_length=1,max_length=100)
+    request_id: str = Field(pattern=r"^[a-f0-9-]{32,40}$")
+
+
+@app.post("/api/send-copy/{key}")
+def send_copy(key: str,data: Delivery,user: User):
+    if WORKSTATION or data.recipient==user["uid"]:
+        raise HTTPException(422,"Choose another member.")
+    with reels.work, db() as con:
+        row,_=lookup(con,key,user)
+        if not row or row["uid"]!=user["uid"]:
+            raise HTTPException(403,"Send a GIF from Mine.")
+        recipient=con.execute("SELECT uid FROM users WHERE uid=?",(data.recipient,)).fetchone()
+        if not recipient:
+            raise HTTPException(404,"That member is unavailable.")
+        token=sha(json.dumps([user["uid"],key,data.recipient,data.request_id]))
+        request_id=token[:32]
+        existing=con.execute("SELECT id FROM gifs WHERE request=? AND uid=?",(request_id,data.recipient)).fetchone()
+        if existing:
+            return {"id":existing["id"]}
+        receipt=reels.library(user["uid"],"archive").artifact(key)
+        plan=receipt["plan"]
+        source=Path(plan["source"]["path"])
+        for cache in ("imports","recuts"):
+            root=DATA/"people"/user["uid"]/cache
+            if source.is_relative_to(root):
+                if not source.is_file() or not source.resolve().is_relative_to(root.resolve()):
+                    raise HTTPException(422,"The editable footage is unavailable.")
+                dest=DATA/"people"/data.recipient/cache/sha(str(source)+plan["source"]["sha256"])[:32]
+                dest.mkdir(parents=True,exist_ok=True)
+                if not (dest/"clip.mp4").exists():
+                    with tempfile.TemporaryDirectory(dir=dest) as temp:
+                        staged=Path(temp)/"clip.mp4"
+                        shutil.copyfile(source,staged)
+                        staged.replace(dest/"clip.mp4")
+                plan["source"]["path"]=str(dest/"clip.mp4")
+                break
+        saved=con.execute("SELECT settings FROM versions WHERE id=?",(key,)).fetchone()
+        settings=json.loads(saved["settings"]) if saved else {}
+        opened=reels.reopen(data.recipient,Path(receipt["artifact"]),plan,settings)
+        if opened["flattened"] and not source.is_relative_to(DATA/"people"/user["uid"]/"recuts"):
+            raise HTTPException(422,"The original footage is needed to send an editable copy.")
+        edit=Edit(**{k:v for k,v in opened.items() if k in Edit.model_fields},
+                  title=row["title"],request_id=request_id)
+    return render(edit,dict(recipient))
+
 def idea_provider(user):
     if HOSTED and ideas.WORKER.is_socket():
         return "codex"
@@ -852,7 +907,7 @@ def render(data: Edit, user: User):
                         data.hide_parent = "gallery" if own and status["manage"] else "me"
         tool = reels.library(uid, data.kind)
         receipt = tool.render(reels.make_plan(tool, data))
-        if data.kind == "gif" or (data.kind == "youtube" and data.surface_plan):
+        if data.kind in ("gif","youtube"):
             (Path(receipt["plan"]["source"]["path"]).parent / "saved-source").touch()
         key = receipt["artifact_id"]
         with db() as con:

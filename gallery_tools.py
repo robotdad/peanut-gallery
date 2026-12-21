@@ -115,6 +115,8 @@ class GalleryTools:
                 edit = server.Edit(**cut.model_dump(), **media.model_dump(), title="Moving word",
                                    request_id=uuid.uuid4().hex)
                 base = reels.make_plan(tool, edit)
+                if base.surface_text and text==base.surface_text.text:
+                    raise HTTPException(422,"The card already shows this word. This tool cannot resize its lettering. Apply the requested subtitle separately with edit_current.")
                 try:
                     plan = tool.replace_surface_text(base, text, original)
                 except reels.OuttakeError as exc:
@@ -412,7 +414,12 @@ class GalleryTools:
                     raise HTTPException(422,f"Keep a range between 0 and {duration} seconds in the current preview.")
                 change=versions.Change(start_shift=start,end_shift=end-duration)
             else:
-                change=versions.Change.model_validate(args["change"])
+                fields=dict(args["change"])
+                if fields.get("caption") and fields.get("lines")==[]:
+                    fields.pop("lines")
+                if fields.get("lines") and fields.get("caption")=="":
+                    fields.pop("caption")
+                change=versions.Change.model_validate(fields)
             if change.search_adjacent and not change.keep_shot:
                 raise HTTPException(422, "Name the nearby shot to keep.")
             if change.keep_shot or change.remove_shot:

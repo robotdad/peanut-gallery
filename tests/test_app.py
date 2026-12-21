@@ -114,6 +114,27 @@ class Troop(unittest.TestCase):
         self.owner.post("/api/logout", json={})
         self.assertEqual(self.owner.get(url).status_code, 404)
 
+    def test_private_copy_belongs_to_recipient_and_retains_editable_timing(self):
+        pick=self.select_source()
+        lines=[dict(start=0,end=.7,text="Coffee"),dict(start=.7,end=1.5,text="Please")]
+        edit=dict(**pick,start=.25,end=1.75,title="Morning",lines=lines,request_id="a"*32)
+        source=self.owner.post("/api/render",json=edit).json()["id"]
+        recipient=self.owner.get("/api/recipients").json()[0]["uid"]
+        send=dict(recipient=recipient,request_id="b"*32)
+        url="/api/send-copy/"+source
+        result=self.owner.post(url,json=send)
+        self.assertEqual(result.status_code,200,result.text)
+        copy=result.json()["id"]
+        self.assertEqual(self.owner.post(url,json=send).json()["id"],copy)
+        item=self.guest.get("/api/gallery").json()["items"][0]
+        self.assertEqual((item["id"],item["mine"],item["shared"]),(copy,True,False))
+        self.assertEqual(self.owner.get("/g/"+copy).status_code,404)
+        self.assertEqual(self.guest.get("/g/"+source).status_code,404)
+        self.assertEqual(self.owner.get("/g/"+source).content,self.guest.get("/g/"+copy).content)
+        reopened=self.guest.post("/api/remix/"+copy,json={}).json()
+        self.assertEqual(reopened["lines"],lines)
+        self.assertFalse(reopened["flattened"])
+
     def test_versions_favorites_review_and_private_deletion(self):
         admin, author = self.owner, self.guest
         reader = self.enterContext(self.client())

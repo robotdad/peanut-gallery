@@ -582,6 +582,7 @@ function focusGif(i,hint="",ready){
     '<p id="transferHint" role="status" '+(hint?"":"hidden")+'>'+esc(hint)+'</p>'+
     '<div class="transfer">'+primary+'<button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button></div>'+
     '<button class="secondary" id="backToGallery">Back to gallery</button>'+
+    (i.mine&&!state.workstation?'<button class="secondary" id="sendCopy">Send a copy…</button><div id="copyRecipients" hidden></div>':"")+
     (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     '<details class="moreActions" '+(i.hidden||hint===sendHelp||hint===copyHelp?"open":"")+'><summary>More options</summary><div class="manage">'+alternatives+
     '<button class="secondary saveVideo">'+icon("download")+'Download video</button>'+
@@ -593,6 +594,23 @@ function focusGif(i,hint="",ready){
     (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family gallery</button>':"")+
     '</details></div>',"focus")
   $("#backToGallery").onclick=()=>modal.close()
+  if($("#sendCopy"))act($("#sendCopy"),async()=>{
+    const panel=$("#copyRecipients")
+    const people=await api("recipients")
+    if(!panel.isConnected)return
+    panel.hidden=false
+    panel.textContent=people.length?"Who should get a private, editable copy?":"No other members yet."
+    for(const person of people){
+      const button=document.createElement("button")
+      button.textContent=person.name
+      const request_id=uuid()
+      act(button,async()=>{
+        await api("send-copy/"+i.id,{recipient:person.uid,request_id})
+        panel.textContent="Sent to "+person.name+". They’ll find it in Mine."
+      })
+      panel.append(button)
+    }
+  })
   const file=ready||prepared.get(i.id)?.file
   bindTransfer(inside,i,file)
   act($("#remix"),()=>makeVersion(i))
