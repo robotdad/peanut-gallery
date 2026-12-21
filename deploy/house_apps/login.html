@@ -2,6 +2,10 @@
 <meta name="passkeys" content="disabled">
 <title>Welcome back · @TITLE@</title>
 @HOUSE_THEME@
+<style>
+.password-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.login-page .password-row button{width:auto}
+</style>
 <body class="login-page">
 <main>
 <div class="brand">@BRAND_MARK@<span>@TITLE@</span></div>
@@ -9,7 +13,12 @@
 <form id="login" hidden method="post">
 <button type="button" id="passkey">Sign in with a passkey</button>
 <label>User<input name="account" autocomplete="username" maxlength="48" autocapitalize="none" spellcheck="false" required></label>
-<label id="password">Password<input name="password" autocomplete="current-password" type="password" maxlength="256" required></label>
+<div id="password">
+<label for="login-password">Password</label>
+<div class="password-row">
+<input id="login-password" name="password" autocomplete="current-password" type="password" autocapitalize="none" spellcheck="false" maxlength="256" required>
+<button type="button" id="visibility" aria-controls="login-password" aria-label="Show password">Show</button>
+</div></div>
 <label hidden id="code">Access code<input name="code" autocomplete="one-time-code" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
 <label><input type="checkbox" id="remember">Remember this device for 30 days</label>
 <button id="submit">Sign in</button>
@@ -34,6 +43,12 @@ const studio=()=>location.replace(updates?'/admin/updates':'/')
 const passkeysEnabled=document.querySelector('meta[name=passkeys]')?.content==='enabled'
 const supported=passkeysEnabled&&window.PublicKeyCredential?.parseCreationOptionsFromJSON&&PublicKeyCredential.parseRequestOptionsFromJSON
 let mode='password',busy=false
+function showPassword(show){
+ fields.password.type=show?'text':'password'
+ $('visibility').textContent=show?'Hide':'Show'
+ $('visibility').setAttribute('aria-label',show?'Hide password':'Show password')
+}
+$('visibility').onclick=()=>showPassword(fields.password.type==='password')
 async function api(action,data={}){
  const r=await fetch('/auth/'+action,{method:'POST',headers:{'X-House':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
  if(r.status===429)throw Error('Please wait a minute and try again.')
@@ -59,6 +74,7 @@ function showLogin(){
 }
 function choose(next){
  mode=next
+ showPassword(false)
  $('password').hidden=fields.password.disabled=mode!=='password'
  $('code').hidden=fields.code.disabled=mode!=='code'
  fields.code.required=mode==='code'
@@ -67,7 +83,7 @@ function choose(next){
  fields.code.value=''
  $('submit').textContent=mode==='request'?'Send code':'Sign in'
  $('fallback').textContent=mode==='password'?'Use a personal-folder code':'Use password'
- $('hint').textContent=mode==='password'?'':mode==='code'?'Open @TITLE@ / Sign in.txt in your personal folder. The code works once for two minutes.':'Look for the code in your personal folder.'
+ $('hint').textContent=mode==='password'?'Use the account you sign in to '+location.hostname+' with.':mode==='code'?'Open @TITLE@ / Sign in.txt in your personal folder. The code works once for two minutes.':'Look for the code in your personal folder.'
 }
 async function settings(){
  const data=await api('status')
@@ -123,6 +139,7 @@ $('passkey').onclick=()=>run(async()=>{
 $('fallback').onclick=()=>{choose(mode==='password'?'request':'password');$('status').textContent=''}
 form.onsubmit=e=>{
  e.preventDefault()
+ showPassword(false)
  run(async()=>{
   const account=fields.account.value.trim().toLowerCase()
   if(!/^[a-z0-9][a-z0-9._-]{0,47}$/.test(account))throw Error('Enter your username.')
