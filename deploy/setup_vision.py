@@ -20,10 +20,24 @@ FILES = {
 }
 
 
+SPEECH_URL = "https://huggingface.co/Systran/faster-whisper-base.en/resolve/3d3d5dee26484f91867d81cb899cfcf72b96be6c/"
+SPEECH_FILES = {
+    "config.json": "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb",
+    "model.bin": "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef",
+    "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+    "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf",
+}
+
+
 def install_models():
     ROOT.mkdir(parents=True, exist_ok=True)
-    for name, expected in FILES.items():
-        target = ROOT / Path(name).name
+    files = [(name if name.startswith("https://") else URL + name, ROOT / Path(name).name, digest)
+             for name, digest in FILES.items()]
+    speech = ROOT / "speech-base.en"
+    speech.mkdir(exist_ok=True)
+    files.extend((SPEECH_URL + name, speech / name, digest) for name, digest in SPEECH_FILES.items())
+    for url, target, expected in files:
+
         if target.is_file():
             with target.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() == expected:
@@ -31,16 +45,16 @@ def install_models():
             raise ValueError(f"Unexpected file at {target}. Choose an empty TROOP_VISION directory.")
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             part = Path(tmp) / target.name
-            urllib.request.urlretrieve(name if name.startswith("https://") else URL + name, part)
+            urllib.request.urlretrieve(url, part)
             with part.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() != expected:
-                    raise ValueError(f"Checksum failed for {name}")
+                    raise ValueError(f"Checksum failed for {target.name}")
             part.replace(target)
 
 
 if __name__ == "__main__":
     subprocess.run(["uv", "pip", "install", "--python", sys.executable, "--target",
                     str(APP / ".venv" / "vision"), "--only-binary", ":all:",
-                    "numpy>=2,<3", "onnxruntime>=1.21,<2", "tokenizers>=0.21,<0.23"], check=True)
+                    "faster-whisper==1.2.1", "numpy>=2,<3", "onnxruntime>=1.21,<2", "tokenizers>=0.21,<0.23"], check=True)
     install_models()
     print("Local shot matching is installed. Restart Peanut Gallery.")

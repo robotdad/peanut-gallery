@@ -350,19 +350,24 @@ class Troop(unittest.TestCase):
             self.assertEqual(response.json()["matches"]["ready"][0]["quote"],"Coffee, please")
         self.assertEqual(self.owner.post("/api/chat",json=dict(query="hi")).status_code,503)
 
-    def test_editorial20_pauses_keep_the_payoff_word_hidden(self):
-        import numpy as np
-        samples=np.zeros(32000,dtype=np.float32)
-        for lo,hi in [(4000,7200),(10000,14000),(24000,29600)]:
-            samples[lo:hi]=.2
-        with patch("vision.subprocess.run") as decoder:
-            decoder.return_value.stdout=samples.tobytes()
-            beats=vision.paced_words("fixture",10,14,"One more thing!")
-            self.assertEqual([b["text"] for b in beats],["One","more","thing!"])
-            self.assertEqual([b["start"] for b in beats],[.5,1.25,3])
-            self.assertEqual(beats[-1]["end"],4)
-            decoder.return_value.stdout=np.full(32000,.2,dtype=np.float32).tobytes()
-            self.assertEqual(vision.paced_words("fixture",10,14,"One more thing!"),[])
+    def test_spoken_beats(self):
+        from types import SimpleNamespace
+
+        def beats(line, timings, onsets, transcript=None):
+            heard = [SimpleNamespace(word=w, start=a, end=b, probability=.93)
+                     for w, (a, b) in zip((transcript or line).split(), timings)]
+            return vision.spoken_beats(line.split(), heard, onsets, 5)
+
+        result = beats("I declare bankruptcy!", [(0,.8),(.8,1.8),(1.8,4.24)], [.45,1.35,3.5])
+        self.assertEqual([(b["start"],b["text"]) for b in result],
+                         [(.45,"I"),(1.35,"declare"),(3.5,"bankruptcy!")])
+        refusal = beats("No. Not today.", [(0,.66),(1.54,1.84),(1.84,2.14)], [.15,1.45,3.35])
+        self.assertEqual([b["text"] for b in refusal], ["No.","Not today."])
+        repeat = beats("yes yes yes", [(0,.4),(.6,.9),(1.2,1.6)], [])
+        self.assertGreaterEqual(repeat[1]["start"] - repeat[0]["end"], .2)
+        self.assertGreaterEqual(repeat[2]["start"] - repeat[1]["end"], .2)
+        self.assertEqual(beats("Oh my God", [(0,1),(1.5,2),(2.5,3)], [], "On my way"), [])
+        self.assertEqual(beats("That's what she said", [(0,.2),(.2,.4),(.4,.6),(.6,.9)], []), [])
 
     def test_editorial20_rejects_lone_listener_and_uses_second_candidate(self):
         tools=gallery_tools.GalleryTools(server.Turn(query="A room reacting"),{"uid":"probe"})

@@ -54,28 +54,75 @@ def shots(np, frames):
     return list(zip(points, points[1:]))
 
 
-def paced_words(path,start,end,quote):
-    """Reveal a short declaration in beats only when the audio separates every word."""
-    words=quote.split()
-    if not 2<=len(words)<=6 or end-start<2.8:
+@functools.lru_cache(maxsize=1)
+def speech_model():
+    if VENDOR.is_dir() and str(VENDOR) not in sys.path:
+        sys.path.append(str(VENDOR))
+    from faster_whisper import WhisperModel
+    return WhisperModel(str(ROOT / "speech-base.en"), device="cpu", compute_type="int8",
+                        cpu_threads=3, local_files_only=True)
+
+
+def word_key(word):
+    return "".join(ch for ch in word.casefold() if ch.isalnum())
+
+
+def spoken_beats(words, heard, onsets, duration):
+    """Segment verified words into phrases and use room tone to place delayed reveals."""
+    if len(heard) != len(words) or any(word_key(w) != word_key(h.word) or not word_key(w)
+                                       for w, h in zip(words, heard)):
+        return []
+    if sum(h.probability for h in heard) / len(heard) < .65:
+        return []
+    starts = []
+    for h in heard:
+        # Whisper often assigns the silence before an emphatic word to that word.
+        nearby = [t for t in onsets if h.start - .12 <= t < h.end - .06]
+        starts.append(round(float(nearby[0] if nearby else h.start), 3))
+    bounds = [0]
+    for i in range(1, len(words)):
+        previous = heard[i-1]
+        if (words[i-1].endswith((".", "?", "!", "…")) or
+                word_key(words[i-1]) == word_key(words[i]) or
+                starts[i] - previous.end >= .32 or
+                (starts[i] - starts[i-1] >= .85 and starts[i] - heard[i].start >= .35)):
+            bounds.append(i)
+    if len(bounds) == 1:
+        return []
+    beats = []
+    for first, stop in zip(bounds, [*bounds[1:], len(words)]):
+        end = starts[stop] if stop < len(words) else duration
+        if stop < len(words) and word_key(words[stop-1]) == word_key(words[stop]):
+            end -= .24  # At least two blank frames at the gallery's 10 fps.
+        text = " ".join(words[first:stop])
+        if end - starts[first] < max(.30, len(text) / 22):
+            return []
+        beats.append(dict(start=starts[first], end=round(float(end), 3), text=text))
+    return beats
+
+
+def paced_words(path, start, end, quote):
+    words = quote.split()
+    if not 2 <= len(words) <= 6 or end-start < 2.8 or not (ROOT / "speech-base.en/model.bin").is_file():
         return []
     try:
         import numpy as np
-        raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
-            "-ss",str(start),"-i",str(path),"-t",str(end-start),"-map","0:a:0",
-            "-ac","1","-ar","8000","-f","f32le","-"],capture_output=True,timeout=15,check=True).stdout
-        samples=np.frombuffer(raw,np.float32)
-        if len(samples)<400:return []
-        energy=10*np.log10(1e-10+np.mean(samples[:len(samples)//400*400].reshape(-1,400)**2,axis=1))
-        active=np.flatnonzero(energy>max(-42,float(np.percentile(energy,90))-16))
-        groups=[g for g in np.split(active,np.where(np.diff(active)>5)[0]+1) if len(g)>=3]
-        if len(groups)!=len(words) or max(b[0]-a[-1] for a,b in zip(groups,groups[1:]))<11:
+        raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+            "-ss", str(start), "-i", str(path), "-t", str(end-start), "-map", "0:a:0",
+            "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, timeout=15, check=True).stdout
+        samples = np.frombuffer(raw, np.float32)
+        if len(samples) < 800:
             return []
-        starts=[round(float(g[0])*.05,3) for g in groups]
-        stops = [*starts[1:], round(end-start, 3)]
-        return [dict(start=t, end=stop, text=word)
-                for word, t, stop in zip(words, starts, stops)]
-    except (ImportError,OSError,ValueError,subprocess.SubprocessError):
+        blocks = samples[:len(samples)//800*800].reshape(-1, 800)
+        energy = 10*np.log10(1e-10 + np.mean(blocks**2, axis=1))
+        active = np.flatnonzero(energy > max(-42, float(np.percentile(energy, 90))-16))
+        groups = np.split(active, np.where(np.diff(active) > 5)[0]+1)
+        onsets = [round(float(g[0])*.05, 3) for g in groups if len(g) >= 3]
+        segments, _ = speech_model().transcribe(samples, language="en", word_timestamps=True,
+                                                condition_on_previous_text=False)
+        heard = [word for seg in segments for word in seg.words]
+        return spoken_beats(words, heard, onsets, end-start)
+    except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return []
 
 
