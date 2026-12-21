@@ -294,6 +294,9 @@ class Troop(unittest.TestCase):
         first=tools.invoke("search_reactions",{"phrases":["coffee"]})["matches"][0]
         second=tools.invoke("search_reactions",{"phrases":["permission denied"]})["matches"][0]
         self.assertIn("Coffee, please",first["nearby"])
+        self.assertTrue(scenes.reaction_hits(["coffee"],within_title="Tiny Reel"))
+        self.assertFalse(scenes.reaction_hits(["coffee"],within_title="Another Reel"))
+        self.assertTrue(tools.invoke("find_scenes",{"quote":"coffee","title":"Tiny Reel"})["matches"])
         with self.assertRaisesRegex(server.HTTPException,"Shorten"):
             tools.invoke("offer_scenes",{"choices":[dict(hit=second["hit"],reason="A refusal.",
                 caption="One tiny package. A full committee hearing.")]})

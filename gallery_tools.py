@@ -160,8 +160,8 @@ class GalleryTools:
             index=scenes.library()
             videos=scenes.candidates(index,ideas.Pitch(title=title,scene="Search",captions=[""])) if title else index.videos
             found=scenes.dialogue(videos,[quote],set(),5)
-            if not found and not title:
-                found=[(video,hit) for video,hit,_ in scenes.reaction_hits([quote],limit=5)]
+            if not found:
+                found=[(video,hit) for video,hit,_ in scenes.reaction_hits([quote],limit=5,within_title=title)]
             if not found:
                 # Approximate subtitle retrieval handles imperfect remembered wording.
                 target=scenes.words(quote)
