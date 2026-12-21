@@ -26,7 +26,7 @@ function icon(name) {
 $$("[data-icon]").forEach(el=>el.innerHTML=icon(el.dataset.icon))
 const esc = value => String(value).replace(/[<>&"']/g,v=>"&#"+v.charCodeAt(0)+";")
 const modal=$("#modal"), inside=$("#inside"), studio=$("#studio"), expand=$("#expand")
-let state={items:[]}, tab="all", paused=matchMedia("(prefers-reduced-motion: reduce)").matches
+let state={items:[]}, tab="all", paused=false
 let previewURL, view=0, timer
 
 function message(text){
