@@ -48,7 +48,7 @@ class ConcurrentChats(unittest.TestCase):
         async def local(context, tools):
             entered.wait(timeout=10)
             await asyncio.to_thread(finish.wait, 10)
-            return tools.data.query
+            return {"reply":tools.data.query}
 
         user = {"uid": "test"}
         def submit(query):
@@ -64,4 +64,6 @@ class ConcurrentChats(unittest.TestCase):
                     self.assertEqual(json.loads(waiting.body), {"waiting": True})
                 finally:
                     finish.set()
-                self.assertEqual([turn.result() for turn in turns], ["0", "1", "2", "3"])
+                results=[turn.result() for turn in turns]
+                self.assertEqual([r["reply"] for r in results], ["0", "1", "2", "3"])
+                self.assertEqual(len({r["trace_id"] for r in results}),4)

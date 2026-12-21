@@ -189,9 +189,52 @@ class GalleryTools:
             if not 1<=len(descriptions)<=4 or not all(isinstance(d,str) and 0<len(d)<=100 for d in descriptions):
                 raise HTTPException(422,"Describe up to four visible subjects or actions.")
             source=reels.library(self.user["uid"],media.kind).source_details(media.source,fingerprint_source=False)["source"]
+            start,end=cut.start-1.5,cut.end+1.5
+            if args.get("window")=="before":
+                start,end=cut.start-14,cut.start+.5
+            elif args.get("window")=="after":
+                start,end=cut.end-.5,cut.end+14
             return dict(current_start=cut.start,current_end=cut.end,
                 evidence_limit="Ranked visual descriptions estimate composition. They do not verify character identity, change the selected footage, or confirm browser playback.",
-                **vision.audition(source["path"],max(0,cut.start-1.5),min(source["duration"],cut.end+1.5),descriptions))
+                **vision.audition(source["path"],max(0,start),min(source["duration"],end),descriptions))
+        if name=="join_beats":
+            import server
+            from pathlib import Path
+            cut,media=self.data.cut,self.data.media
+            if not cut or not media:
+                raise HTTPException(422,"Select the footage first.")
+            beats=args["beats"]
+            if not isinstance(beats,list) or not 2<=len(beats)<=4:
+                raise HTTPException(422,"Choose two to four short beats.")
+            timeline=[]
+            lines=[]
+            total=0
+            previous=max(0,cut.start-14)
+            for beat in beats:
+                start,end=float(beat["start"]),float(beat["end"])
+                if not previous<=start<end<=min(self.data.duration,cut.end+14):
+                    raise HTTPException(422,"Choose ordered, nonoverlapping source times near this cut.")
+                frames=round((end-start)*20)
+                if frames<1 or total+frames>240:
+                    raise HTTPException(422,"Keep the joined loop within twelve seconds.")
+                if beat.get("caption"):
+                    lines.append(versions.Line(start=total/20,end=(total+frames)/20,text=beat["caption"]))
+                timeline.append((start,frames))
+                total+=frames
+                previous=end
+            uid=self.user["uid"]
+            source=reels.library(uid,media.kind).source_details(media.source,fingerprint_source=False)["source"]
+            with reels.work:
+                sid=reels.joined_source(uid,Path(source["path"]),timeline)
+            self.data.media=server.Selection(kind="gif",source=sid)
+            self.data.duration=total/20
+            self.data.cut=versions.Cut(start=0,end=total/20,lines=lines,position=cut.position)
+            label=Path(source["path"]).stem[:100]
+            pick=dict(kind="gif",source=sid,label=label,title=label,scene="Edited sequence",quote="",
+                      captions=[],silent=not lines,**self.data.cut.model_dump(exclude={"caption"}))
+            self.result={"matches":dict(ready=[pick],leads=[],missing=[],indexed=0,partial=False)}
+            self.trace("joined",ranges=timeline,frames=total)
+            return {"seconds":total/20,"caption_ranges":[[l.start,l.end] for l in lines]}
         if name == "inspect_reactions":
             hits=args["hits"]
             descriptions=args["descriptions"]
@@ -438,6 +481,8 @@ def request(context,tools):
                 send({"output":value})
             except Exception as e:
                 detail=e.detail if isinstance(e,HTTPException) else "The operation did not complete."
+                if isinstance(e,ValidationError):
+                    detail="Invalid edit fields. Use start_shift/end_shift for relative trims, and lines of {start,end,text} relative to the new start. Use join_beats for a sequence."
                 send({"error":detail})
         raise RuntimeError("Agent tool limit exceeded")
 

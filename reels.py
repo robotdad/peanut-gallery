@@ -187,12 +187,11 @@ def expire():
         for clip in (DATA / "people").glob(f"*/{cache}/*/clip.mp4"):
             if (re.fullmatch("[a-f0-9]{32}", clip.parent.name)
                     and not clip.is_symlink() and clip.stat().st_mtime < time.time() - WEEK):
-                if cache == "imports" and (clip.parent / "saved-source").exists():
+                if (clip.parent / "saved-source").exists():
                     owner = clip.parents[2]
                     if owner not in referenced:
                         receipts = library(owner.name, "archive").saved_outputs()
-                        referenced[owner] = {Path(r["plan"]["source"]["path"]) for r in receipts
-                                             if r["plan"].get("surface_text")}
+                        referenced[owner] = {Path(r["plan"]["source"]["path"]) for r in receipts}
                     if clip in referenced[owner]:
                         continue
                     (clip.parent / "saved-source").unlink(missing_ok=True)
@@ -327,6 +326,31 @@ def resolve(tool, folder, name):
         if Path(row["path"]).name == name:
             return row["id"]
     raise HTTPException(404, "This source isn't available.")
+
+
+def joined_source(uid, path, beats):
+    """Cache caption-free footage so later edits can still change every line."""
+    root = DATA / "people" / uid / "recuts"
+    tool = library(uid, "gif")
+    key = hashlib.sha256(json.dumps([str(path),path.stat().st_mtime_ns,beats]).encode()).hexdigest()[:32]
+    clip = root / key / "clip.mp4"
+    if not clip.exists():
+        expire()
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            args = ["ffmpeg","-nostdin","-v","error"]
+            filters = []
+            for i,(start,frames) in enumerate(beats):
+                args.extend(["-protocol_whitelist","file","-ss",str(start),"-t",str(frames/20+.15),"-i",str(path)])
+                filters.append(f"[{i}:v]fps=20,trim=end_frame={frames},setpts=PTS-STARTPTS,scale=640:-2,setsar=1[v{i}]")
+            inputs = "".join(f"[v{i}]" for i in range(len(beats)))
+            filters.append(f"{inputs}concat=n={len(beats)}:v=1:a=0[out]")
+            temp = Path(tmp)/"clip.mp4"
+            subprocess.run([*args,"-filter_complex_threads","1","-filter_complex",";".join(filters),
+                            "-map","[out]","-threads","2","-c:v","libx264","-crf","15","-pix_fmt","yuv420p",str(temp)],
+                           timeout=60,check=True,stderr=subprocess.DEVNULL)
+            clip.parent.mkdir(exist_ok=True)
+            temp.replace(clip)
+    return resolve(tool,clip.parent,clip.name)
 
 
 def gif_source(uid, path):

@@ -182,6 +182,11 @@ function gifChat(root,draft,run=false){
     return {...cut,kind:source.kind,source:source.source,track:source.track||null,
       title,request_id:request,parent:original?.id}
   }
+  let turnTrace=null
+  function reportPreview(outcome){
+    if(turnTrace)api("preview-status",{trace_id:turnTrace,outcome}).catch(()=>{})
+    turnTrace=null
+  }
   async function render(take,answer){
     status("Rendering the loop…")
     const response=await api("preview",payload(take),true)
@@ -194,7 +199,10 @@ function gifChat(root,draft,run=false){
     if(previous?.blob?.size===blob.size){
       const a=new Uint8Array(await blob.arrayBuffer())
       const b=new Uint8Array(await previous.blob.arrayBuffer())
-      if(a.every((byte,i)=>byte===b[i]))throw Error("That edit produced the same GIF. Your previous preview is still here.")
+      if(a.every((byte,i)=>byte===b[i])){
+        reportPreview("identical")
+        throw Error("That edit produced the same GIF. Your previous preview is still here.")
+      }
     }
     if(!alive())return
     takes.push({...take,blob,title})
@@ -208,6 +216,7 @@ function gifChat(root,draft,run=false){
       if(alive()){takes.pop();display()}
       throw Error("The new preview could not be displayed.")
     }
+    if(alive())reportPreview("displayed")
     if(alive()&&answer)say(answer)
   }
   function options(data){
@@ -331,12 +340,14 @@ function gifChat(root,draft,run=false){
         }
         say(result.reply)
       }
-      if(result.matches)return present(result.matches,result.reply)
-      if(take&&result.cut){
-        const cut=result.cut
-        const text=cut.caption||cut.lines.map(l=>l.text).join(" / ")
-        await render({...take,cut},result.reply||"")
-        if(alive()&&!draft.results?.creative)list.replaceChildren()
+      if(result.matches||take&&result.cut){
+        turnTrace=result.trace_id
+        try{
+          if(result.matches)return await present(result.matches,result.reply)
+          await render({...take,cut:result.cut},result.reply||"")
+          if(alive()&&!draft.results?.creative)list.replaceChildren()
+        }catch(error){reportPreview("preview_error");throw error}
+        finally{turnTrace=null}
       }
     },()=>submit(query,true),true)
   }

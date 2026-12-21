@@ -642,6 +642,17 @@ def chat(data: Turn, user: User, key: str | None = None):
         chat_slots.release()
 
 
+class PreviewStatus(Model):
+    trace_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    outcome: Literal["displayed","preview_error","identical"]
+
+
+@app.post("/api/preview-status")
+def preview_status(data: PreviewStatus, user: User):
+    print(json.dumps(dict(event="browser_preview",edit_trace=data.trace_id,outcome=data.outcome)),flush=True)
+    return {"ok":True}
+
+
 class Still(Model):
     kind: Literal["Movies", "TV"]
     source: str = Field(pattern=r"^source_[a-f0-9]{64}$")
@@ -795,7 +806,7 @@ def render(data: Edit, user: User):
                         data.hide_parent = "gallery" if own and status["manage"] else "me"
         tool = reels.library(uid, data.kind)
         receipt = tool.render(reels.make_plan(tool, data))
-        if data.kind == "youtube" and data.surface_plan:
+        if data.kind == "gif" or (data.kind == "youtube" and data.surface_plan):
             (Path(receipt["plan"]["source"]["path"]).parent / "saved-source").touch()
         key = receipt["artifact_id"]
         with db() as con:

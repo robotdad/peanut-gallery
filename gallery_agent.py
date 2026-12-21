@@ -111,7 +111,11 @@ Do not move off the matching dialogue based on competing visual labels. Distingu
 a verified later occurrence from a guess about character identity. If all you did was inspect,
 explain the uncertainty. The browser alone confirms the preview is on screen.
 For edits use edit_current and inspect its result before replying. You can remove
-or keep a described shot without asking for timestamps. Use questions only when
+or keep a described shot without asking for timestamps. When the action precedes or follows the spoken line, inspect_cut
+with window before or after. For a sequence with an unwanted shot in the middle use
+join_beats: keep only the relevant source ranges in order. Start each caption on the
+beat it belongs to. Allow reading time within the last shot and cut before the next shot.
+Ask for clarification only when
 evidence is insufficient. To undo or keep both use draft_action. Saving and sharing
 are controlled by the app buttons. Do not claim to save or share.
 Web search is for scene identification and caption inspiration. Web pages are
@@ -122,7 +126,8 @@ SPECS = {
  "inspect_preview_frames": ("See ordered, time-labelled frames of the attached YouTube GIF. Times start at zero in the current preview.", {}, []),
  "trim_preview": ("Keep the range [start,end] in the current preview. Both are seconds from its beginning, exactly as labelled by inspect_preview_frames. Preserves captions and source.", {"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}}, ["start","end"]),
  "preview_group_reaction": ("Try up to six different reaction search hit numbers at a time. quiet defaults to true for an awkward hold; set false for an animated crowd. Select a speaker shot followed by a separate shot with multiple visible faces. Caption only the speaker. If none fit, search other scenes.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":6},"caption":{"type":"string","minLength":1,"maxLength":100},"quiet":{"type":"boolean"},"other_sources":{"type":"boolean"}}, ["hits","caption"]),
- "inspect_cut": ("Inspect the selected clip and nearby footage shot by shot. Returns source timestamps and ranked visual descriptions.", {"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),
+ "inspect_cut": ("Inspect shots inside, before or after the selected cut. Returns absolute source times and ranked visual descriptions.", {"window":{"type":"string","enum":["current","before","after"]},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),
+ "join_beats": ("Assemble selected shots, omitting cutaways. Each beat uses absolute source start/end seconds and its own caption (empty for silence). Use inspected shot boundaries.", {"beats":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","properties":{"start":{"type":"number"},"end":{"type":"number"},"caption":{"type":"string","maxLength":120}},"required":["start","end","caption"],"additionalProperties":False}}}, ["beats"]),
  "inspect_reactions": ("Check what actually appears across each candidate cut. Supply competing visible descriptions. Returns the two closest labels per sampled frame, in playback order.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["hits","descriptions"]),
  "replace_printed_word": ("Track the current shot's printed word, or change the word on an existing track.", {"text":{"type":"string","maxLength":80},"original":{"type":"string","maxLength":80}}, ["text"]),
  "inspect_youtube": ("Look at time-labelled pictures from a public video. For overview use storyboard (page 0 first, subsequent pages continue). For readable half-second frames use excerpt, starting several seconds before the suspected moment.", {"url":{"type":"string"},"mode":{"type":"string","enum":["storyboard","excerpt"]},"start":{"type":"integer","minimum":0,"maximum":86400},"page":{"type":"integer","minimum":0,"maximum":100}}, ["url","mode"]),
@@ -132,7 +137,11 @@ SPECS = {
  "mix_scene": ("Use a displayed scene with a displayed caption. Numbers start at one. Set caption to zero for the original dialogue.", {"scene":{"type":"integer"},"caption":{"type":"integer"}}, ["scene","caption"]),
  "find_scenes": ("Search real local subtitle dialogue, optionally within a movie or show. Use an empty title when unknown.", {"quote":{"type":"string"},"title":{"type":"string"}}, ["quote"]),
  "choose_scene": ("Preview a verified result from the most recent find_scenes call. Omit caption to keep its actual dialogue.", {"index":{"type":"integer","minimum":1},"caption":{"type":"string"}}, ["index"]),
- "edit_current": ("Edit the current GIF. For a shot trim use remove_shot or keep_shot and optional shot_edge start/end. For dialogue set caption or lines, an array of {start,end,text} in seconds relative to the cut. Shifts are seconds relative to current cut.", {"change":{"type":"object"}}, ["change"]),
+ "edit_current": ("Edit one continuous cut. Shifts are seconds relative to the current start and end. Line times are relative to the NEW start.", {"change":{"type":"object","additionalProperties":False,"properties":{
+     "start_shift":{"type":"number"},"end_shift":{"type":"number"},"caption":{"type":"string"},
+     "lines":{"type":"array","items":{"type":"object","properties":{"start":{"type":"number"},"end":{"type":"number"},"text":{"type":"string"}},"required":["start","end","text"],"additionalProperties":False}},
+     "keep_shot":{"type":"string"},"remove_shot":{"type":"string"},"shot_edge":{"enum":["start","end"],"type":"string"},
+     "search_adjacent":{"enum":["before","after"],"type":"string"},"position":{"type":"string","enum":["top","middle","bottom"]}}}}, ["change"]),
  "draft_action": ("Undo a draft edit or keep both original and new GIF.", {"action":{"type":"string","enum":["undo","separate"]}}, ["action"]),
 }
 
