@@ -100,7 +100,7 @@ function gifChat(root,draft,run=false){
       row.append(words)
       const remove=document.createElement("button")
       remove.textContent="Remove"
-      remove.onclick=()=>{pending.splice(index,1);controls();storeDrafts()}
+      remove.onclick=()=>{pending.splice(index,1);controls();storeDrafts(draft.id)}
       row.append(remove)
       panel.append(row)
     }
@@ -123,7 +123,7 @@ function gifChat(root,draft,run=false){
     showPending()
     input.placeholder=!service?"Chat offline":takingNotes?"Add a thought to this GIF…":latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"A line you remember, a scene, or a joke…"
   }
-  async function work(fn,retry,allowFollowups=false){
+  async function work(fn,retry,allowFollowups=false,persist=true){
     if(busy)return
     busy=true
     takingNotes=allowFollowups
@@ -154,7 +154,7 @@ function gifChat(root,draft,run=false){
       if(alive()){
         if(entry.phase==="Cooking")entry.phase=latest()?.blob?"Ready":"Your turn"
         updateDraftList()
-        storeDrafts()
+        if(persist)storeDrafts(draft.id)
         status("")
         controls()
         bottom()
@@ -308,7 +308,7 @@ function gifChat(root,draft,run=false){
       const ready=draft.results?.ready||[]
       const scenes=ready.map((p,i)=>[i+1,p.label,p.quote,...p.captions].join(" · ").slice(0,260))
       if(!retrying)say(query,true)
-      updateDraftList();storeDrafts()
+      updateDraftList();storeDrafts(draft.id)
       status(take?"Working on your cut…":"Thinking up a scene…")
       const body={query,provider,history,scenes,unresolved:draft.unresolved?.label?.slice(0,180)||""}
       if(draft.results?.creative)body.options=ready.map(p=>({label:p.label.slice(0,300),quote:p.quote,caption:p.captions[0]}))
@@ -358,12 +358,12 @@ function gifChat(root,draft,run=false){
     draft.typed=""
     if(busy||pending.length){
       pending.push(query)
-      storeDrafts()
+      storeDrafts(draft.id)
       controls()
     }else submit(query)
     if(root.isConnected)input.focus({preventScroll:true})
   }
-  input.oninput=()=>{draft.typed=input.value;storeDrafts();resetSave();controls();bottom()}
+  input.oninput=()=>{draft.typed=input.value;storeDrafts(draft.id);resetSave();controls();bottom()}
   input.onkeydown=e=>{
     if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}
   }
@@ -392,20 +392,25 @@ function gifChat(root,draft,run=false){
   if(draft.results)options(draft.results)
   display()
   controls()
+  function showInterrupted(){
+    if(!draft.interrupted)return
+    delete draft.interrupted
+    const note=document.createElement("p")
+    note.textContent="This request started in another tab or session. You can retry it here if it didn’t finish there."
+    reply.append(note)
+    button(reply,"Try again",()=>submit(draft.last,true))
+  }
   if(draft.recover){
     const take=draft.recover
     return work(async()=>{
       if(original&&!takes.length)takes.push({...take,blob:null})
       await render(take)
       delete draft.recover
-    })
+      showInterrupted()
+    },null,false,false)
   }
   if(draft.interrupted){
-    delete draft.interrupted
-    const note=document.createElement("p")
-    note.textContent="The page closed before this request finished."
-    reply.append(note)
-    button(reply,"Try again",()=>submit(draft.last,true))
+    showInterrupted()
   }
   if(original&&!latest())return work(async()=>{
     status("Opening the original…")

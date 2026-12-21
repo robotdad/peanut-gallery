@@ -183,10 +183,17 @@ def youtube_id(link):
 
 def expire():
     referenced = {}
+    draft_clips=None
     for cache in ("imports", "recuts"):
         for clip in (DATA / "people").glob(f"*/{cache}/*/clip.mp4"):
             if (re.fullmatch("[a-f0-9]{32}", clip.parent.name)
                     and not clip.is_symlink() and clip.stat().st_mtime < time.time() - WEEK):
+                if draft_clips is None:
+                    import server
+                    with server.db() as con:
+                        draft_clips={Path(r["clip"]) for r in con.execute("SELECT clip FROM drafts WHERE clip IS NOT NULL")}
+                if clip in draft_clips:
+                    continue
                 if (clip.parent / "saved-source").exists():
                     owner = clip.parents[2]
                     if owner not in referenced:

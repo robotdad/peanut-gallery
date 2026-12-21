@@ -99,6 +99,8 @@ def setup():
         CREATE TABLE IF NOT EXISTS removed_examples(id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, parent TEXT, settings TEXT);
         CREATE TABLE IF NOT EXISTS attempts(t REAL);
+        CREATE TABLE IF NOT EXISTS drafts(uid TEXT, id TEXT, revision INTEGER, snapshot TEXT, clip TEXT,
+                                          PRIMARY KEY(uid,id));
         """)
         con.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
         con.execute("DELETE FROM invites WHERE expires < ?", (time.time(),))
@@ -188,7 +190,8 @@ async def boundary(req: Request, call_next):
                 or req.headers.get("origin", ORIGIN or "http://" + host) != (ORIGIN or "http://" + host)):
             return Response(status_code=403)
         size = req.headers.get("content-length", "")
-        if not size.isdigit() or int(size) > 16000:
+        limit = 1024*1024+4096 if req.url.path=="/api/drafts" else 16000
+        if not size.isdigit() or int(size) > limit:
             return Response(status_code=413)
     res = await call_next(req)
     res.headers["Cache-Control"] = "private, no-store"
@@ -640,6 +643,49 @@ def chat(data: Turn, user: User, key: str | None = None):
         raise HTTPException(503,"Chat could not finish. Your draft is still here. Try again.") from None
     finally:
         chat_slots.release()
+
+
+class DraftWrite(Model):
+    owner: str = Field(min_length=1,max_length=200)
+    id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    revision: int = Field(ge=0)
+    snapshot: dict | None
+
+
+@app.get("/api/drafts")
+def list_drafts(user: User):
+    with db() as con:
+        return [dict(id=r["id"],revision=r["revision"],snapshot=json.loads(r["snapshot"]))
+                for r in con.execute("SELECT * FROM drafts WHERE uid=? AND snapshot IS NOT NULL",(user["uid"],))]
+
+
+@app.post("/api/drafts")
+def write_draft(data: DraftWrite,user: User):
+    if data.owner!=user["uid"]:
+        raise HTTPException(403,"Sign in again to sync this draft.")
+    snapshot=None
+    clip=None
+    if data.snapshot is not None:
+        draft=data.snapshot.get("draft")
+        if not isinstance(draft,dict) or draft.get("id")!=data.id:
+            raise HTTPException(422,"Invalid draft.")
+        snapshot=json.dumps(data.snapshot,ensure_ascii=False)
+        if len(snapshot.encode())>1024*1024:
+            raise HTTPException(413,"This conversation is too large to sync.")
+        preview=data.snapshot.get("preview")
+        source=preview.get("source") if isinstance(preview,dict) else None
+        if isinstance(source,dict) and source.get("kind") in ("gif","youtube"):
+            from outtake.discovery import source_path
+            tool=reels.library(user["uid"],source["kind"])
+            clip=str(source_path(tool,source.get("source")))
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row=con.execute("SELECT revision FROM drafts WHERE uid=? AND id=?",(user["uid"],data.id)).fetchone()
+        revision=row["revision"] if row else 0
+        if revision!=data.revision:
+            return JSONResponse({"conflict":True},status_code=409)
+        con.execute("INSERT OR REPLACE INTO drafts VALUES (?,?,?,?,?)",(user["uid"],data.id,revision+1,snapshot,clip))
+    return {"revision":revision+1}
 
 
 class PreviewStatus(Model):

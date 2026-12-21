@@ -80,30 +80,117 @@ expand.onclick=()=>setExpanded(!studio.classList.contains("expanded"))
 // Each conversation owns its DOM and its in-flight request, even while another is visible.
 const drafts=new Map()
 let selectedDraft=null, draftOwner=null
-function storeDrafts(){
-  if(!draftOwner)return
-  const saved=[...drafts.values()].map(({draft,phase})=>({
-    draft:{...draft,takes:[],kept:null}, phase,
-    preview:draft.takes?.at(-1)?.blob?{...draft.takes.at(-1),blob:undefined}:null
-  }))
-  try{sessionStorage.setItem("pg-drafts:"+draftOwner,JSON.stringify(saved))}catch{}
+let draftSync=null
+function rememberSync(sync){
+  try{sessionStorage.setItem("pg-sync:"+sync.owner,JSON.stringify({versions:sync.versions,pending:sync.pending}))}catch{}
 }
-function restoreDrafts(owner){
-  if(owner===draftOwner)return
-  for(const entry of drafts.values())entry.dispose?.()
-  drafts.clear()
-  selectedDraft=null
-  draftOwner=owner
-  if(owner){
-    try{
-      for(const {draft,phase,preview} of JSON.parse(sessionStorage.getItem("pg-drafts:"+owner)||"[]")){
-        if(!draft.id)continue
-        if(preview)draft.recover=preview
-        if(phase==="Cooking"&&draft.last)draft.interrupted=true
-        drafts.set(draft.id,{draft,phase:draft.interrupted?"Interrupted":phase})
+function snapshot(entry){
+  const {draft,phase}=entry
+  const take=draft.takes?.at(-1)
+  return {draft:{...draft,takes:[],kept:null},phase,preview:take?.blob?{...take,blob:undefined}:draft.recover||null}
+}
+function restoreEntry({draft,phase,preview}){
+  if(preview)draft.recover=preview
+  if(phase==="Cooking"&&draft.last)draft.interrupted=true
+  drafts.set(draft.id,{draft,phase:draft.interrupted?"Interrupted":phase})
+}
+function storeDrafts(id){
+  if(!draftSync||!id)return
+  const sync=draftSync
+  const value=drafts.has(id)?snapshot(drafts.get(id)):null
+  sync.pending[id]=JSON.parse(JSON.stringify(value))
+  try{sessionStorage.setItem("pg-drafts:"+sync.owner,JSON.stringify([...drafts.values()].map(snapshot)))}catch{}
+  rememberSync(sync)
+  clearTimeout(sync.timer)
+  sync.timer=setTimeout(()=>flushDrafts(sync),250)
+}
+async function flushDrafts(sync){
+  if(sync!==draftSync||sync.running)return
+  sync.running=true
+  try{
+    for(const id of Object.keys(sync.pending)){
+      const value=sync.pending[id]
+      const revision=sync.versions[id]||0
+      const body=JSON.stringify({id,revision,owner:sync.owner,snapshot:value})
+      const response=await fetch("/api/drafts",{method:"POST",headers:{"Content-Type":"application/json","X-Troop":"1"},
+        body,keepalive:new Blob([body]).size<60000})
+      if(sync!==draftSync)return
+      if(response.status===409){
+        const entry=drafts.get(id)
+        if(entry&&sync.pending[id]){
+          // Keep concurrent work as a separate private draft on the account.
+          const fork=uuid()
+          entry.draft.id=fork
+          drafts.delete(id)
+          drafts.set(fork,entry)
+          if(selectedDraft===id)selectedDraft=fork
+          sync.pending[fork]=snapshot(entry)
+          updateDraftList()
+          message("This draft changed on another device. Both versions are in Your drafts.")
+        }
+        delete sync.pending[id]
+        delete sync.versions[id]
+      }else{
+        if(!response.ok)throw Error("Draft sync unavailable")
+        sync.versions[id]=(await response.json()).revision
       }
-    }catch{}
+      if(sync.pending[id]===value)delete sync.pending[id]
+      rememberSync(sync)
+    }
+  }catch{
+    if(sync===draftSync){
+      message("Draft is on this device. Trying to sync again…")
+      sync.timer=setTimeout(()=>flushDrafts(sync),5000)
+    }
+    return
+  }finally{sync.running=false}
+  if(Object.keys(sync.pending).length)void flushDrafts(sync)
+}
+async function restoreDrafts(owner){
+  if(owner!==draftOwner){
+    for(const entry of drafts.values())entry.dispose?.()
+    drafts.clear()
+    selectedDraft=null
+    draftOwner=owner
+    draftSync=null
+    if(owner){
+      let saved=[],metadata={}
+      try{
+        saved=JSON.parse(sessionStorage.getItem("pg-drafts:"+owner)||"[]")
+        metadata=JSON.parse(sessionStorage.getItem("pg-sync:"+owner)||"{}")
+      }catch{}
+      draftSync={owner,pending:metadata.pending||{},versions:metadata.versions||{}}
+      for(const record of saved){
+        if(!record.draft?.id)continue
+        if(!(record.draft.id in draftSync.versions)&&!(record.draft.id in draftSync.pending))draftSync.pending[record.draft.id]=structuredClone(record)
+        restoreEntry(record)
+      }
+    }
   }
+  const sync=draftSync
+  if(sync){
+    await flushDrafts(sync)
+    const rows=await api("drafts")
+    if(sync!==draftSync)return
+    const present=new Set(rows.map(row=>row.id))
+    for(const {id,revision,snapshot:record} of rows){
+      const existing=drafts.get(id)
+      if(id in sync.pending||existing?.phase==="Cooking"||existing?.root?.isConnected)continue
+      if(existing&&sync.versions[id]===revision)continue
+      existing?.dispose?.()
+      restoreEntry(record)
+      sync.versions[id]=revision
+    }
+    for(const [id,entry] of drafts){
+      if(!present.has(id)&&!(id in sync.pending)&&sync.versions[id]&&!entry.root?.isConnected&&entry.phase!=="Cooking"){
+        entry.dispose?.()
+        drafts.delete(id)
+      }
+    }
+    try{sessionStorage.setItem("pg-drafts:"+owner,JSON.stringify([...drafts.values()].map(snapshot)))}catch{}
+    rememberSync(sync)
+  }
+  if(!drafts.has(selectedDraft))selectedDraft=null
   updateDraftList()
 }
 function updateDraftList(){
@@ -145,7 +232,7 @@ function forgetDraft(id){
   drafts.delete(id)
   if(selectedDraft===id)selectedDraft=null
   updateDraftList()
-  storeDrafts()
+  storeDrafts(id)
 }
 $("#closeDraft").onclick=()=>{
   if(!confirm("Discard this unsaved draft?"))return
@@ -212,10 +299,11 @@ function needsLogin(fn){
 }
 async function refresh(){
   const latest=await api("gallery")
+  await restoreDrafts(latest.draft_owner)
   // Returning from Messages should not reload every animation.
   if(JSON.stringify(latest)===JSON.stringify(state))return
   state=latest
-  restoreDrafts(state.draft_owner)
+
   const account=$("#account")
   $("#make").disabled=false
   account.hidden=state.workstation
@@ -493,6 +581,7 @@ function focusGif(i,hint="",ready){
     (!hint&&!canSend&&!state.file_copy?'<small>To text this GIF, download it and attach it to your message.</small>':"")+
     '<p id="transferHint" role="status" '+(hint?"":"hidden")+'>'+esc(hint)+'</p>'+
     '<div class="transfer">'+primary+'<button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button></div>'+
+    '<button class="secondary" id="backToGallery">Back to gallery</button>'+
     (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     '<details class="moreActions" '+(i.hidden||hint===sendHelp||hint===copyHelp?"open":"")+'><summary>More options</summary><div class="manage">'+alternatives+
     '<button class="secondary saveVideo">'+icon("download")+'Download video</button>'+
@@ -503,6 +592,7 @@ function focusGif(i,hint="",ready){
     (i.mine&&state.workstation&&!i.hidden?'<button id="placement" class="secondary">'+(i.mine_only?"Add to All GIFs":"Keep in Mine only")+'</button>':"")+
     (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family gallery</button>':"")+
     '</details></div>',"focus")
+  $("#backToGallery").onclick=()=>modal.close()
   const file=ready||prepared.get(i.id)?.file
   bindTransfer(inside,i,file)
   act($("#remix"),()=>makeVersion(i))
@@ -549,7 +639,13 @@ function account(join=state.first){
       const code=$("#code")
       code.value=(await api("invite",{})).code;code.hidden=false;code.select()
     })
-    act($("#logout"),async()=>{await api("logout",{});sessionStorage.removeItem("pg-drafts:"+draftOwner);location.replace("/")})
+    act($("#logout"),async()=>{
+      if(draftSync)await flushDrafts(draftSync)
+      await api("logout",{})
+      sessionStorage.removeItem("pg-drafts:"+draftOwner)
+      sessionStorage.removeItem("pg-sync:"+draftOwner)
+      location.replace("/")
+    })
     return
   }
   show(state.first?"Local preview":join?"Create test profile":"Welcome back",'<form class="stack" id="login"><p>'+
@@ -976,6 +1072,7 @@ window.addEventListener("pageshow",async()=>{
   }catch(e){message(e.message)}
 })
 document.addEventListener("visibilitychange",()=>{
+  if(document.hidden&&draftSync)void flushDrafts(draftSync)
   if(!document.hidden&&studio.hidden&&!modal.open)refresh().catch(e=>message(e.message))
 })
 
