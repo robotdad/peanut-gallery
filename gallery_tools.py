@@ -26,6 +26,8 @@ class GalleryTools:
         self.hits=[]
         self.reactions=[]
         self.inspected={}
+        self.group_shots={}
+        self.room_hits=None
         self.result={}
         self.calls=[]
 
@@ -84,6 +86,45 @@ class GalleryTools:
                                     quote=hit[2],nearby=context,seconds=round(end-start,2),
                                     max_caption_characters=budget))
             return {"matches":options}
+        if name == "preview_group_reaction":
+            hits,caption=args["hits"],args["caption"].strip()
+            quiet=args.get("quiet",True)
+            if not 1<=len(hits)<=6 or not 0<len(caption)<=100:
+                raise HTTPException(422,"Choose up to six candidates and a short speaker caption.")
+            if not all(type(i) is int and 1<=i<=len(self.reactions) for i in hits):
+                raise HTTPException(422,"Choose a candidate from the search.")
+            candidates=list(dict.fromkeys(hits))
+            if args.get("other_sources",False):
+                if self.room_hits is None:
+                    self.room_hits=[]
+                    for phrase in ("any questions","show of hands","good morning everyone","any volunteers"):
+                        for video,hit,_ in scenes.reaction_hits([phrase]):
+                            if (video,hit) not in self.reactions:self.reactions.append((video,hit))
+                            self.room_hits.append(self.reactions.index((video,hit))+1)
+                unseen=(i for i in self.room_hits if (i,quiet) not in self.group_shots and i not in candidates)
+                from itertools import islice
+                candidates.extend(islice(unseen,6))
+            for index in candidates:
+                video,(a,b,line)=self.reactions[index-1]
+                key=(index,quiet)
+                if key not in self.group_shots:
+                    self.group_shots[key]=vision.group_exchange(video.path,a,b,quiet)
+                timing=self.group_shots[key]
+                if not timing:continue
+                start,boundary,end=timing
+                if len(caption)>max(12,int(16*(boundary-start))):continue
+                import server
+                media=server.Selection(kind=video.kind,source=scenes.source_id(self.user["uid"],video))
+                details=reels.library(self.user["uid"],media.kind).source_details(media.source,fingerprint_source=False)["source"]
+                timed=[dict(start=0,end=round(boundary-start,3),text=caption)]
+                cut=versions.Cut(start=start,end=end,lines=timed)
+                self.data.media,self.data.cut,self.data.duration=media,cut,details["duration"]
+                pick=dict(**media.model_dump(),label=video.label,title=video.label,quote=line,
+                          scene="Speaker followed by a group",captions=[],**cut.model_dump())
+                self.result={"matches":dict(ready=[pick],leads=[],missing=[],creative=False)}
+                return dict(selected=video.label,speaker_caption=caption,group_seconds=round(end-boundary,2),
+                    evidence="Multiple faces in the following shot; expression and gaze are approximate.")
+            return {"selected":None,"checked":candidates,"next":"Try different scenes. No speaker-to-group cut verified in these candidates."}
         if name == "inspect_cut":
             media,cut=self.data.media,self.data.cut
             if not media or not cut:
@@ -214,15 +255,17 @@ class GalleryTools:
             subtitle_end=pick["end"]
             if not pick["captions"]:
                 pick["end"]=vision.delivery_end(details["path"],pick["start"],subtitle_end)
+                pick["lines"]=vision.paced_words(details["path"],pick["start"],pick["end"],pick["quote"])
+            timed=pick.get("lines",[])
             self.data.media=media
             self.data.duration=details["duration"]
             self.data.flattened=False
             self.data.cut=versions.Cut(start=pick["start"],end=pick["end"],
-                caption=pick["captions"][0] if pick["captions"] else pick["quote"][:100])
+                lines=timed,caption="" if timed else (pick["captions"][0] if pick["captions"] else pick["quote"][:100]))
             self.result={"matches":dict(ready=[pick],leads=[],missing=[],indexed=0,partial=False)}
             return {"selected":pick["label"],"actual_dialogue":pick["quote"],
                     "caption":pick["captions"][0] if pick["captions"] else pick["quote"],
-                    "start":pick["start"],"end":pick["end"],"original_window_end":subtitle_end}
+                    "start":pick["start"],"end":pick["end"],"original_window_end":subtitle_end,"timed_lines":timed}
         if name=="edit_current":
             if not self.data.cut:
                 raise ValueError("No current GIF")

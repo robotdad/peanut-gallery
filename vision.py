@@ -54,6 +54,75 @@ def shots(np, frames):
     return list(zip(points, points[1:]))
 
 
+def paced_words(path,start,end,quote):
+    """Reveal a short declaration in beats only when the audio separates every word."""
+    words=quote.split()
+    if not 2<=len(words)<=6 or end-start<2.8:
+        return []
+    try:
+        import numpy as np
+        raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
+            "-ss",str(start),"-i",str(path),"-t",str(end-start),"-map","0:a:0",
+            "-ac","1","-ar","8000","-f","f32le","-"],capture_output=True,timeout=15,check=True).stdout
+        samples=np.frombuffer(raw,np.float32)
+        if len(samples)<400:return []
+        energy=10*np.log10(1e-10+np.mean(samples[:len(samples)//400*400].reshape(-1,400)**2,axis=1))
+        active=np.flatnonzero(energy>max(-42,float(np.percentile(energy,90))-16))
+        groups=[g for g in np.split(active,np.where(np.diff(active)>5)[0]+1) if len(g)>=3]
+        if len(groups)!=len(words) or max(b[0]-a[-1] for a,b in zip(groups,groups[1:]))<11:
+            return []
+        starts=[round(float(g[0])*.05,3) for g in groups]
+        return [dict(start=t,end=stop,text=" ".join(words[:i+1]))
+                for i,(t,stop) in enumerate(zip(starts,[*starts[1:],round(end-start,3)]))]
+    except (ImportError,OSError,ValueError,subprocess.SubprocessError):
+        return []
+
+
+def face_detector():
+    import cv2
+    cv2.setNumThreads(1)
+    model=ROOT/"face_detection_yunet_2023mar.onnx"
+    if not model.is_file():
+        raise HTTPException(503,"Group-shot detection needs the local vision models installed.")
+    return cv2.FaceDetectorYN.create(str(model),"",(480,270),.82,.3,500)
+
+
+def group_exchange(path,cue_start,cue_end,quiet=True):
+    """Find a readable single-speaker shot followed by a sustained group shot."""
+    import numpy as np
+    origin=max(0,cue_start-2)
+    rate=10
+    raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
+        "-ss",str(origin),"-i",str(path),"-t",str(min(12,cue_end-origin+5)),"-an","-sn",
+        "-vf",f"fps={rate},scale=480:270","-pix_fmt","bgr24","-f","rawvideo","-"],
+        timeout=25,check=True,capture_output=True).stdout
+    frames=np.frombuffer(raw,np.uint8).reshape(-1,270,480,3)
+    ranges=shots(np,frames)
+    detector=face_detector()
+    for (a,b),(_,c) in zip(ranges,ranges[1:]):
+        boundary=origin+b/rate
+        if boundary<cue_start or origin+a/rate>cue_end or b-a<9 or c-b<11:continue
+        first=max(a,b-24)
+        last=min(c,b+24)
+        if quiet:
+            # Compare frames half a second apart. Small looks and blinks survive;
+            # a jump, a pan, or people getting up ends the usable listening beat.
+            small=frames[b:last,::4,::4].mean(axis=3)
+            moving=(np.abs(small[5:]-small[:-5])>22).mean(axis=(1,2))
+            busy=np.flatnonzero(moving>.23)
+            if len(busy):last=b+int(busy[0])+3
+            if last-b<12:continue
+        def counts(lo,hi):
+            result=[]
+            for fraction in (.25,.55,.8):
+                _,faces=detector.detect(frames[lo+int((hi-lo-1)*fraction)])
+                result.append(0 if faces is None else sum(min(face[2:4])>=16 for face in faces))
+            return result
+        if counts(first,b).count(1)<2 or sum(n>=3 for n in counts(b,last))<2:continue
+        return tuple(round(t,3) for t in (origin+first/rate+.1,boundary,origin+last/rate-.15))
+    return None
+
+
 def delivery_end(path,start,end):
     """For a quoted line, avoid carrying the caption onto a short trailing cutaway."""
     try:

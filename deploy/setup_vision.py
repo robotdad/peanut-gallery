@@ -16,6 +16,7 @@ FILES = {
     "tokenizer.json": "f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd",
     "onnx/text_model_quantized.onnx": "73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a",
     "onnx/vision_model_quantized.onnx": "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
+    "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
 }
 
 
@@ -30,7 +31,7 @@ def install_models():
             raise ValueError(f"Unexpected file at {target}. Choose an empty TROOP_VISION directory.")
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             part = Path(tmp) / target.name
-            urllib.request.urlretrieve(URL + name, part)
+            urllib.request.urlretrieve(name if name.startswith("https://") else URL + name, part)
             with part.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() != expected:
                     raise ValueError(f"Checksum failed for {name}")

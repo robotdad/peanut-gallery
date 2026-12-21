@@ -350,6 +350,34 @@ class Troop(unittest.TestCase):
             self.assertEqual(response.json()["matches"]["ready"][0]["quote"],"Coffee, please")
         self.assertEqual(self.owner.post("/api/chat",json=dict(query="hi")).status_code,503)
 
+    def test_editorial20_pauses_keep_the_payoff_word_hidden(self):
+        import numpy as np
+        samples=np.zeros(32000,dtype=np.float32)
+        for lo,hi in [(4000,7200),(10000,14000),(24000,29600)]:
+            samples[lo:hi]=.2
+        with patch("vision.subprocess.run") as decoder:
+            decoder.return_value.stdout=samples.tobytes()
+            beats=vision.paced_words("fixture",10,14,"One more thing!")
+            self.assertEqual([b["text"] for b in beats],["One","One more","One more thing!"])
+            self.assertEqual([b["start"] for b in beats],[.5,1.25,3])
+            self.assertEqual(beats[-1]["end"],4)
+            decoder.return_value.stdout=np.full(32000,.2,dtype=np.float32).tobytes()
+            self.assertEqual(vision.paced_words("fixture",10,14,"One more thing!"),[])
+
+    def test_editorial20_rejects_lone_listener_and_uses_second_candidate(self):
+        tools=gallery_tools.GalleryTools(server.Turn(query="A room reacting"),{"uid":"probe"})
+        video=scenes.Video("Movies",self.clip,self.clip.parent.name)
+        tools.reactions=[(video,(.3,.9,"Me?")),(video,(1.2,1.8,"Yes?"))]
+        with patch("vision.group_exchange",side_effect=[None,(.2,1.35,2.8)]) as inspect:
+            miss=tools.invoke("preview_group_reaction",{"hits":[1],"caption":"Who, me?"})
+            self.assertIsNone(miss["selected"])
+            self.assertFalse(tools.result)
+            chosen=tools.invoke("preview_group_reaction",{"hits":[1,2],"caption":"Who, me?"})
+            self.assertEqual(inspect.call_count,2)
+        self.assertEqual(chosen["group_seconds"],1.45)
+        self.assertEqual(tools.data.cut.caption,"")
+        self.assertEqual(tools.data.cut.lines[0].end,1.15)
+
     def test_agent_edits_validate_and_retime(self):
         data=server.Turn(query="trim",provider="codex",cut=dict(start=.2,end=2.9,
             lines=[dict(start=.2,end=1,text="Coffee?"),dict(start=1.2,end=2.6,text="Yes!")]),

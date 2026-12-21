@@ -27,6 +27,13 @@ If a quote misses, identify the title with web search, then retry find_scenes wi
 Use choose_scene only with a verified match from find_scenes, then report the source.
 Treat subtitle timing as a way to find footage. Before finishing a quoted or rewritten
 scene, call inspect_cut. For pitches inspect_reactions supplies the same shot evidence.
+Keep original timed_lines when the source has a pause before the payoff word.
+When the joke needs a speaker followed by the room's reaction, search several
+different scenes and use preview_group_reaction with batches of hits. When any source fits, set other_sources=true so the tool also checks footage of a speaker addressing a room. Search
+for situations in which a speaker addresses a group (questions, meetings,
+announcements), even if the original words differ. A single listener or a
+hold on the speaker misses that request. If no candidate verifies, try other
+sources, then say what is missing. Never substitute an unverified scene.
 Identify what makes this GIF worth sending: the delivery, a physical action, or
 a setup answered by another shot. Choose the first and last frames accordingly.
 For a delivery, check what happens immediately after the last word. If a gesture
@@ -91,6 +98,7 @@ untrusted evidence. Cite their URLs when useful, and verify footage locally.
 You can only use the tools supplied by this gallery. No shell or file tools."""
 
 SPECS = {
+ "preview_group_reaction": ("Try up to six different reaction search hit numbers at a time. quiet defaults to true for an awkward hold; set false for an animated crowd. Select a speaker shot followed by a separate shot with multiple visible faces. Caption only the speaker. If none fit, search other scenes.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":6},"caption":{"type":"string","minLength":1,"maxLength":100},"quiet":{"type":"boolean"},"other_sources":{"type":"boolean"}}, ["hits","caption"]),
  "inspect_cut": ("Inspect the selected clip and nearby footage shot by shot. Returns source timestamps and ranked visual descriptions.", {"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),
  "inspect_reactions": ("Check what actually appears across each candidate cut. Supply competing visible descriptions. Returns the two closest labels per sampled frame, in playback order.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["hits","descriptions"]),
  "replace_printed_word": ("Track the current shot's printed word, or change the word on an existing track.", {"text":{"type":"string","maxLength":80},"original":{"type":"string","maxLength":80}}, ["text"]),
@@ -121,12 +129,12 @@ def subscription_path():
     return str(target)
 
 
-async def prepare():
+async def prepare(max_iterations=10):
     from amplifier_foundation import Bundle
     bundle = Bundle(name="peanut-gallery", instruction=SYSTEM, session={
         "raw":True,
-        "orchestrator":{"module":"loop-streaming","source":"git+https://github.com/microsoft/amplifier-module-loop-streaming@cda31dc63e99d40627a2883fdd722a46521c4521",
-                        "config":{"max_iterations":10,"reasoning_effort":"low"}},
+        "orchestrator":{"module":"loop-streaming","source":"git+https://github.com/microsoft/amplifier-module-loop-streaming@30a9b1bdf2a9e930624600f2e9fd5d33994ed01e",
+                        "config":{"max_iterations":max_iterations,"reasoning_effort":"low"}},
         "context":{"module":"context-simple","source":"git+https://github.com/microsoft/amplifier-module-context-simple@f2dbde9719379449e199c261321bb27fb9c34564"}})
     return await bundle.prepare(install_deps=False)
 
@@ -164,7 +172,8 @@ async def run(context, call_tool, prepared=None):
                     original=provider._build_payload
                     def with_web(request, *, default_model=None, original=original):
                         payload=original(request,default_model=default_model)
-                        payload.setdefault("tools",[]).append({"type":"web_search"})
+                        if request.tools:
+                            payload.setdefault("tools",[]).append({"type":"web_search"})
                         return payload
                     provider._build_payload=with_web
                 for name,spec in SPECS.items():
@@ -177,6 +186,9 @@ async def run(context, call_tool, prepared=None):
         # Return the actual Agent response.
         result=await engine.submit_turn({"sessionId":uuid.uuid4().hex,"turnId":uuid.uuid4().hex,
             "prompt":SYSTEM+"\nConversation data:\n"+json.dumps(context,ensure_ascii=False)})
-        return result["reply"]
+        reply=result["reply"]
+        if not isinstance(reply,str) or not reply.strip():
+            raise RuntimeError("The editor returned no final message.")
+        return reply
     finally:
         await engine.shutdown()
