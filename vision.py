@@ -54,6 +54,25 @@ def shots(np, frames):
     return list(zip(points, points[1:]))
 
 
+def delivery_end(path,start,end):
+    """For a quoted line, avoid carrying the caption onto a short trailing cutaway."""
+    try:
+        import numpy as np
+        origin=max(0,start-.4)
+        raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
+            "-ss",str(origin),"-i",str(path),"-t",str(end-origin+.4),"-an","-sn",
+            "-vf",f"fps={FPS},scale=128:72","-pix_fmt","rgb24","-f","rawvideo","-"],
+            capture_output=True,timeout=15,check=True).stdout
+        frames=np.frombuffer(raw,np.uint8).reshape(-1,72,128,3)
+        for a,_ in reversed(shots(np,frames)):
+            boundary=origin+a/FPS
+            if a and boundary-start>=1.05 and .12<=end-boundary<=1.05:
+                return round(boundary-.06,3)
+    except (ImportError,OSError,ValueError,subprocess.SubprocessError):
+        pass
+    return end
+
+
 def audition(path, start, end, descriptions):
     """Return local shot boundaries and visual comparisons within each shot."""
     with lock:

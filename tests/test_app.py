@@ -381,6 +381,15 @@ class Troop(unittest.TestCase):
             frames[i,:,:min(32,(i-11)*6)]=95
         frames[22:]=25
         self.assertEqual(vision.shots(np,frames),[(0,22),(22,30)])
+        # Include the decoder's preroll. The short next shot must not become the loop tail.
+        preroll=np.full((10,72,128,3),140,dtype=np.uint8)
+        full=np.full((48,72,128,3),140,dtype=np.uint8)
+        full[32:]=25
+        with patch("vision.subprocess.run") as decode:
+            decode.return_value.stdout=np.concatenate((preroll,full)).tobytes()
+            self.assertAlmostEqual(vision.delivery_end("fixture",2,4),3.64)
+            decode.return_value.stdout=preroll.tobytes()
+            self.assertEqual(vision.delivery_end("fixture",2,4),4)
 
     def test_deployment_logo(self):
         folder = self.root / "branding"

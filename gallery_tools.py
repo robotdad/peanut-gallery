@@ -211,6 +211,9 @@ class GalleryTools:
             media=server.Selection(kind=pick["kind"],source=pick["source"])
             tool=reels.library(self.user["uid"],media.kind)
             details=tool.source_details(media.source,fingerprint_source=False)["source"]
+            subtitle_end=pick["end"]
+            if not pick["captions"]:
+                pick["end"]=vision.delivery_end(details["path"],pick["start"],subtitle_end)
             self.data.media=media
             self.data.duration=details["duration"]
             self.data.flattened=False
@@ -219,7 +222,7 @@ class GalleryTools:
             self.result={"matches":dict(ready=[pick],leads=[],missing=[],indexed=0,partial=False)}
             return {"selected":pick["label"],"actual_dialogue":pick["quote"],
                     "caption":pick["captions"][0] if pick["captions"] else pick["quote"],
-                    "start":pick["start"],"end":pick["end"]}
+                    "start":pick["start"],"end":pick["end"],"original_window_end":subtitle_end}
         if name=="edit_current":
             if not self.data.cut:
                 raise ValueError("No current GIF")
