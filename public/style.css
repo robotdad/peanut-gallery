@@ -424,3 +424,8 @@ nav button[data-tab][aria-pressed=true]{border-color:var(--accent);color:var(--a
 #resumeDrafts{margin-bottom:10px}
 
 :is(dialog,#studio) #error{background:#ffe1e3;color:#721d31}
+
+#followups{flex:none;max-height:18dvh;overflow:auto;border-top:1px solid var(--border);padding:5px 4px}
+#followups>div{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#followups span{min-width:0;overflow-wrap:anywhere}
+#followups button{min-height:44px;color:var(--accent);flex:none}

@@ -20,6 +20,7 @@ function gifChat(root,draft,run=false){
   const provider=state.ideas
   const service={codex:"ChatGPT via Amplifier Agent","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[provider]
   const log=draft.log??=[], takes=draft.takes??=[]
+  const pending=draft.followups??=[]
   const latest=()=>takes.at(-1)
   root.innerHTML='<div class="chatFeed" role="log" aria-label="GIF conversation">'+
     '<div id="messages"></div><div id="examples"></div><div id="pitches"></div>'+
@@ -28,6 +29,7 @@ function gifChat(root,draft,run=false){
     '<small hidden class="cutNote">The original lettering is baked in. I can trim this GIF or add a caption.</small>'+
     '<div class="preview"><img id="sample" alt="Current GIF"></div></div>'+
     '<div id="reply"></div><p id="editProgress" role="status" hidden></p></div>'+
+    '<div id="followups" aria-live="polite" hidden></div>'+
     '<div class="composer">'+
     (!original&&service&&!log.length?'<h2 class="intro">What’s the bit?</h2>':"")+
     '<div class="writeMessage">'+
@@ -39,7 +41,7 @@ function gifChat(root,draft,run=false){
   const input=root.querySelector("textarea"), send=$(".writeMessage button"), feed=$(".chatFeed")
   const messages=$("#messages"), examples=$("#examples"), list=$("#pitches"), reply=$("#reply")
   const progress=$("#editProgress"), sample=$("#sample"), undo=$("#undo")
-  let busy=false, request=uuid()
+  let busy=false, takingNotes=false, request=uuid()
   const bottom=()=>{feed.scrollTop=feed.scrollHeight}
   entry.reveal=()=>{
     if(root.isConnected&&latest()?.blob){
@@ -83,19 +85,49 @@ function gifChat(root,draft,run=false){
     controls()
     bottom()
   })
+  function showPending(){
+    const panel=$("#followups")
+    panel.hidden=!pending.length
+    panel.replaceChildren()
+    if(!pending.length)return
+    const label=document.createElement("small")
+    label.textContent=busy?"Up next in this draft":"Waiting to send"
+    panel.append(label)
+    for(const [index,text] of pending.entries()){
+      const row=document.createElement("div")
+      const words=document.createElement("span")
+      words.textContent=text
+      row.append(words)
+      const remove=document.createElement("button")
+      remove.textContent="Remove"
+      remove.onclick=()=>{pending.splice(index,1);controls();storeDrafts()}
+      row.append(remove)
+      panel.append(row)
+    }
+    if(!busy)button(panel,"Send next",sendNext)
+  }
+  function sendNext(){
+    if(!busy&&alive()&&pending.length)submit(pending.shift())
+  }
   function controls(){
-    for(const el of root.querySelectorAll("input,button,textarea"))el.disabled=busy
+    for(const el of root.querySelectorAll("input,button,textarea")){
+      if(el!==input&&el!==send)el.disabled=busy
+    }
 
-    $("#keepTake").hidden=busy||!latest()?.blob||!!input.value.trim()
+    $("#keepTake").hidden=busy||pending.length>0||!latest()?.blob||!!input.value.trim()
     $("#manual").hidden=!latest()
     undo.hidden=takes.length<2
     kept.hidden=!draft.kept||latest()===draft.kept
-    input.disabled=send.disabled=busy||!service
-    input.placeholder=!service?"Chat offline":latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"A line you remember, a scene, or a joke…"
+    input.disabled=!service||(busy&&!takingNotes)
+    send.disabled=input.disabled||!input.value.trim()
+    showPending()
+    input.placeholder=!service?"Chat offline":takingNotes?"Add a thought to this GIF…":latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"A line you remember, a scene, or a joke…"
   }
-  async function work(fn,retry){
+  async function work(fn,retry,allowFollowups=false){
     if(busy)return
     busy=true
+    takingNotes=allowFollowups
+    let finished=false
     entry.phase="Cooking"
     updateDraftList()
     controls()
@@ -104,7 +136,7 @@ function gifChat(root,draft,run=false){
         status("Still making your GIF…")
     },15000)
     reply.replaceChildren()
-    try{await fn()}
+    try{await fn();finished=true}
     catch(e){
       if(alive()){
         const failure=document.createElement("p")
@@ -118,6 +150,7 @@ function gifChat(root,draft,run=false){
     }finally{
       clearTimeout(wait)
       busy=false
+      takingNotes=false
       if(alive()){
         if(entry.phase==="Cooking")entry.phase=latest()?.blob?"Ready":"Your turn"
         updateDraftList()
@@ -125,7 +158,8 @@ function gifChat(root,draft,run=false){
         status("")
         controls()
         bottom()
-        if(root.isConnected&&matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true})
+        if(finished&&allowFollowups&&pending.length)sendNext()
+        else if(root.isConnected&&matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true})
       }
     }
   }
@@ -258,14 +292,12 @@ function gifChat(root,draft,run=false){
     if(!query||busy)return
     return work(async()=>{
       examples.replaceChildren()
-      input.value=""
       draft.last=query
       const take=latest()
       const prior=retrying?log.slice(0,-1):log
       const history=prior.slice(-10).map(m=>(m.mine?"User: ":"Editor: ")+m.text.slice(0,600))
       const ready=draft.results?.ready||[]
       const scenes=ready.map((p,i)=>[i+1,p.label,p.quote,...p.captions].join(" · ").slice(0,260))
-      draft.typed=""
       if(!retrying)say(query,true)
       updateDraftList();storeDrafts()
       status(take?"Working on your cut…":"Thinking up a scene…")
@@ -306,9 +338,20 @@ function gifChat(root,draft,run=false){
         await render({...take,cut},result.reply||"")
         if(alive()&&!draft.results?.creative)list.replaceChildren()
       }
-    },()=>submit(query,true))
+    },()=>submit(query,true),true)
   }
-  act(send,()=>submit(input.value.trim()))
+  send.onclick=()=>{
+    const query=input.value.trim()
+    if(!query||input.disabled)return
+    input.value=""
+    draft.typed=""
+    if(busy||pending.length){
+      pending.push(query)
+      storeDrafts()
+      controls()
+    }else submit(query)
+    if(root.isConnected)input.focus({preventScroll:true})
+  }
   input.oninput=()=>{draft.typed=input.value;storeDrafts();resetSave();controls();bottom()}
   input.onkeydown=e=>{
     if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}
