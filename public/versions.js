@@ -79,7 +79,7 @@ function gifChat(root,draft,run=false){
     input.disabled=send.disabled=busy||!service
     input.placeholder=!service?"Chat offline":latest()||original?"Tell me what to change…":log.length>1?"Tell me more…":"A line you remember, a scene, or a joke…"
   }
-  async function work(fn){
+  async function work(fn,retry){
     if(busy)return
     busy=true
     controls()
@@ -96,7 +96,7 @@ function gifChat(root,draft,run=false){
         failure.setAttribute("role","alert")
         failure.textContent=e.message
         reply.append(failure)
-        if(draft.last)button(reply,"Try again",()=>{input.value=draft.last;send.click()})
+        if(retry)button(reply,"Try again",retry)
       }
     }finally{
       clearTimeout(wait)
@@ -233,17 +233,18 @@ function gifChat(root,draft,run=false){
 
     display()
   }
-  function submit(query){
+  function submit(query,retrying=false){
     if(!query||busy)return
     return work(async()=>{
       examples.replaceChildren()
       input.value=""
       draft.last=query
       const take=latest()
-      const history=log.slice(-10).map(m=>(m.mine?"User: ":"Editor: ")+m.text.slice(0,600))
+      const prior=retrying?log.slice(0,-1):log
+      const history=prior.slice(-10).map(m=>(m.mine?"User: ":"Editor: ")+m.text.slice(0,600))
       const ready=draft.results?.ready||[]
       const scenes=ready.map((p,i)=>[i+1,p.label,p.quote,...p.captions].join(" · ").slice(0,260))
-      say(query,true)
+      if(!retrying)say(query,true)
       status(take?"Working on your cut…":"Thinking up a scene…")
       const body={query,provider,history,scenes,unresolved:draft.unresolved?.label?.slice(0,180)||""}
       if(draft.results?.creative)body.options=ready.map(p=>({label:p.label.slice(0,300),quote:p.quote,caption:p.captions[0]}))
@@ -251,7 +252,13 @@ function gifChat(root,draft,run=false){
         const {kind,source,duration,flattened}=take.source
         Object.assign(body,{cut:take.cut,media:{kind,source},duration,flattened})
       }
-      const result=await api("chat"+(original?"/"+original.id:""),body)
+      let result
+      do{
+        result=await api("chat"+(original?"/"+original.id:""),body)
+        if(!result.waiting)break
+        status("Waiting for a free editor�")
+        await new Promise(resolve=>setTimeout(resolve,1500+Math.random()*500))
+      }while(alive())
       if(!alive())return
       if(result.separate&&original){draft.separate=true;resetSave()}
       if(result.undo){back();if(result.reply)say(result.reply);return}
@@ -276,7 +283,7 @@ function gifChat(root,draft,run=false){
         await render({...take,cut},result.reply||"")
         if(alive()&&!draft.results?.creative)list.replaceChildren()
       }
-    })
+    },()=>submit(query,true))
   }
   act(send,()=>submit(input.value.trim()))
   input.oninput=()=>{resetSave();controls();bottom()}

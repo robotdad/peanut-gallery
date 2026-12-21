@@ -586,7 +586,7 @@ def idea_provider(user):
     return config and config[0]
 
 
-pitch_lock = threading.Lock()
+chat_slots = threading.BoundedSemaphore(4)
 
 
 class Selection(Model):
@@ -620,8 +620,8 @@ def chat(data: Turn, user: User, key: str | None = None):
         raise HTTPException(403,"Refresh the gallery to reconnect chat.")
     context = versions.context(data)
     tools = gallery_tools.GalleryTools(data,user)
-    if not pitch_lock.acquire(timeout=10):
-        raise HTTPException(429,"Another GIF is cooking. Try again shortly.")
+    if not chat_slots.acquire(timeout=2):
+        return JSONResponse({"waiting": True}, status_code=202)
     try:
         if HOSTED:
             if not ideas.WORKER.is_socket():
@@ -633,7 +633,7 @@ def chat(data: Turn, user: User, key: str | None = None):
     except Exception:
         raise HTTPException(503,"Chat could not finish. Your draft is still here. Try again.") from None
     finally:
-        pitch_lock.release()
+        chat_slots.release()
 
 
 class Still(Model):

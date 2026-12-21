@@ -159,7 +159,12 @@ async def prepare(max_iterations=10):
         "orchestrator":{"module":"loop-streaming","source":"git+https://github.com/microsoft/amplifier-module-loop-streaming@30a9b1bdf2a9e930624600f2e9fd5d33994ed01e",
                         "config":{"max_iterations":max_iterations,"reasoning_effort":"low"}},
         "context":{"module":"context-simple","source":"git+https://github.com/microsoft/amplifier-module-context-simple@f2dbde9719379449e199c261321bb27fb9c34564"}})
-    return await bundle.prepare(install_deps=False)
+    prepared = await bundle.prepare(install_deps=False)
+    prepared.mount_plan.update(providers=[{"module":"provider-openai-chatgpt","source":PROVIDER_SOURCE,
+       "config":{"default_model":MODEL,"token_file_path":subscription_path(),
+                 "login_on_mount":False,"timeout":75,"use_streaming":False}}],
+       tools=[],agents={},hooks=[])
+    return prepared
 
 async def run(context, call_tool, prepared=None):
     from amplifier_core import ToolResult
@@ -169,10 +174,6 @@ async def run(context, call_tool, prepared=None):
     from amplifier_agent_cli.provider_sources import oauth_token_path
     import sys
     prepared = prepared or await prepare()
-    prepared.mount_plan.update(providers=[{"module":"provider-openai-chatgpt","source":PROVIDER_SOURCE,
-       "config":{"default_model":MODEL,"token_file_path":subscription_path(),
-                 "login_on_mount":False,"timeout":75,"use_streaming":False}}],
-       tools=[],agents={},hooks=[])
     images = {}
     class Tool:
         def __init__(self,name,spec):

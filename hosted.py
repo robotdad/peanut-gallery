@@ -40,8 +40,7 @@ def configure(config):
     async def identity(req: Request, call_next):
         nonlocal active
         if req.url.path == "/_house/health":
-            return server.JSONResponse({"active":active > 0 or server.reels.work.locked()
-                                        or server.pitch_lock.locked(), "ready":True})
+            return server.JSONResponse({"active":active > 0 or server.reels.work.locked(), "ready":True})
         names = req.headers.getlist("x-house-user")
         if len(names) != 1 or names[0] not in members:
             return Response(status_code=401)

@@ -1,7 +1,7 @@
 """Pitch short reactions, then match them to local footage. Never trust model times or paths."""
+import asyncio
 import json
 import os
-import socket
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -30,35 +30,42 @@ def serve():
     """Run Amplifier Agent with a bidirectional link to the user-scoped gallery tools."""
     import gallery_agent
     async def main():
-        prepared=await gallery_agent.prepare()
+        prepared = await gallery_agent.prepare()
+
+        async def handle(reader, writer):
+            async def send(value):
+                writer.write(json.dumps(value).encode() + b"\n")
+                await writer.drain()
+
+            async def read():
+                raw = await reader.readline()
+                if not raw:
+                    raise ConnectionError("Gallery disconnected")
+                return json.loads(raw)
+
+            async def call(name, args):
+                await send({"tool": name, "arguments": args})
+                return await read()
+
+            try:
+                async with asyncio.timeout(170):
+                    context = await read()
+                    reply = await gallery_agent.run(context, call, prepared)
+                    await send({"reply": reply})
+            except Exception as exc:
+                print(f"Amplifier Agent turn failed: {type(exc).__name__}", flush=True)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
         if WORKER.is_socket():
             WORKER.unlink()
-        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as listener:
-            listener.bind(str(WORKER))
-            WORKER.chmod(0o660)
-            listener.listen(2)
-            while True:
-                client,_=await asyncio.to_thread(listener.accept)
-                with client:
-                    client.settimeout(180)
-                    stream=client.makefile("rwb")
-                    def send(value):
-                        stream.write(json.dumps(value).encode()+b"\n");stream.flush()
-                    def read():
-                        raw=stream.readline(262144)
-                        if not raw:raise RuntimeError("Gallery disconnected")
-                        return json.loads(raw)
-                    try:
-                        context=await asyncio.to_thread(read)
-                        async def call(name,args):
-                            send({"tool":name,"arguments":args})
-                            result=await asyncio.to_thread(read)
-                            return result
-                        reply=await asyncio.wait_for(gallery_agent.run(context,call,prepared),timeout=170)
-                        send({"reply":reply})
-                    except Exception:
-                        print("Amplifier Agent turn failed.",flush=True)
-    import asyncio
+        listener = await asyncio.start_unix_server(handle, WORKER, limit=4 * 1024 * 1024,
+                                                   start_serving=False)
+        WORKER.chmod(0o660)
+        async with listener:
+            await listener.serve_forever()
+
     asyncio.run(main())
 
 

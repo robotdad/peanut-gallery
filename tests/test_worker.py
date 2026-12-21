@@ -1,4 +1,6 @@
 """Exercise the Unix tool relay without a provider, login or NAS."""
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -38,3 +40,28 @@ class Worker(unittest.TestCase):
                 result=gallery_tools.request({"instruction":"keep both"},tools)
             thread.join(5)
             self.assertEqual(result,{"separate":True,"reply":"I’ll keep the original too."})
+
+class ConcurrentChats(unittest.TestCase):
+    def test_same_member_can_overlap_four_turns_and_wait_for_capacity(self):
+        entered = threading.Barrier(5)
+        finish = threading.Event()
+        async def local(context, tools):
+            entered.wait(timeout=10)
+            await asyncio.to_thread(finish.wait, 10)
+            return tools.data.query
+
+        user = {"uid": "test"}
+        def submit(query):
+            return server.chat(server.Turn(query=query, provider="codex"), user)
+
+        with patch.object(server, "HOSTED", False), patch.object(server, "idea_provider", return_value="codex"), patch.object(gallery_tools, "local", local):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                turns = [pool.submit(submit, str(i)) for i in range(4)]
+                try:
+                    entered.wait(timeout=10)
+                    waiting = submit("next")
+                    self.assertEqual(waiting.status_code, 202)
+                    self.assertEqual(json.loads(waiting.body), {"waiting": True})
+                finally:
+                    finish.set()
+                self.assertEqual([turn.result() for turn in turns], ["0", "1", "2", "3"])
