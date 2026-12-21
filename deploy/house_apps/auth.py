@@ -64,7 +64,7 @@ class Auth:
         CREATE TABLE IF NOT EXISTS keys (id BLOB PRIMARY KEY, name TEXT, pub BLOB, counter INTEGER, created INTEGER);
         CREATE TABLE IF NOT EXISTS devices (token BLOB PRIMARY KEY, name TEXT, expires INTEGER);
         """)
-        self.flows, self.recent, self.failures = {}, {}, {}
+        self.flows, self.recent = {}, {}
 
     def check_account(self, key):
         require(self.uids[key] > 0 and pwd.getpwnam(self.accounts[key]).pw_uid == self.uids[key])
@@ -202,11 +202,7 @@ class Auth:
         elif action == "password":
             expected = body["account"].strip().lower()
             require(self.pin and expected in self.accounts)
-            failed = [t for t in self.failures.get(expected, []) if now-t < 900]
-            require(len(failed) < 4)
-            self.failures[expected] = failed + [now]
             require(nas.authenticate(self.accounts[expected], body["password"], self.pin))
-            self.failures.pop(expected, None)
         elif action == "request":
             name = body["account"].strip().lower()
             if name in self.accounts:
