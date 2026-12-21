@@ -256,7 +256,7 @@ function gifChat(root,draft,run=false){
       do{
         result=await api("chat"+(original?"/"+original.id:""),body)
         if(!result.waiting)break
-        status("Waiting for a free editor…")
+        status("Waiting for a free editorâ€¦")
         await new Promise(resolve=>setTimeout(resolve,1500+Math.random()*500))
       }while(alive())
       if(!alive())return
