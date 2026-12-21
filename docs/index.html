@@ -12,26 +12,19 @@
 <body>
 <header><a class="brand" href="./"><img src="assets/mark.svg" width="48" height="48" alt="">Peanut Gallery</a><a href="https://github.com/robotdad/peanut-gallery">GitHub ↗</a></header>
 <main>
-  <section class="hero" aria-labelledby="intro">
-    <div><h1 id="intro">Unsolicited<br>commentary,<br><em>on repeat.</em></h1>
-      <p class="lede">Make reaction GIFs from your own movies and shows. Tell Peanut Gallery the line you remember, or the joke you want to land.</p>
-      <div class="actions"><a class="button" href="https://github.com/robotdad/peanut-gallery#readme">Set up your gallery <span aria-hidden="true">→</span></a><a href="https://github.com/robotdad/peanut-gallery/releases">Releases</a></div>
+  <section class="hero game" aria-labelledby="intro">
+    <div><h1 id="intro">Know what<br><em>this is from?</em></h1>
+      <p class="lede">Two deep cuts from our GIF collection. Watch the loop and pick the movie. The first one’s a warm-up.</p>
+      <p>Make your own with Peanut Gallery. Ask for a half-remembered line, find the scene, and send the GIF to the one person who’ll get it.</p>
+      <div class="actions"><a class="button" href="https://github.com/robotdad/peanut-gallery#readme">Set up your gallery →</a></div>
     </div>
-    <figure class="cut"><figcaption><strong>The request</strong></figcaption>
-      <blockquote>“I declare bankruptcy! I want the original GIF.”</blockquote>
-      <video controls loop playsinline preload="none" poster="assets/first-cut.jpg" aria-label="First cut of Michael Scott’s declaration"><source src="assets/first-cut.mp4" type="video/mp4"></video>
-      <div class="under"><span>The Office · “Money”</span><a href="assets/first-cut.gif" download>Save first GIF ↓</a></div>
-    </figure>
-  </section>
-  <section class="refinement" aria-labelledby="edit">
-    <div><h2 id="edit">Let the last word land.</h2>
-      <p>The first cut found Michael’s speech and held the pause. When he finally yelled “bankruptcy!” the caption repeated the whole sentence.</p>
-      <h3>The feedback</h3>
-      <blockquote>“We do not need to repeat the words we have already seen.”</blockquote>
-    </div>
-    <figure class="cut"><figcaption><strong>The refined GIF</strong></figcaption>
-      <video controls loop playsinline preload="none" poster="assets/refined-cut.jpg" aria-label="Refined cut with each caption replacing the previous one"><source src="assets/refined-cut.mp4" type="video/mp4"></video>
-      <div class="under"><span>“I” → “declare” → “bankruptcy!”</span><a href="assets/refined-cut.gif" download>Save refined GIF ↓</a></div>
+    <figure id="quiz" aria-label="Guess the movie">
+      <figcaption><strong id="round">Round 1 of 2</strong><span id="difficulty">Easy</span></figcaption>
+      <video id="clue" controls loop playsinline muted preload="metadata" poster="assets/car.jpg" src="assets/car.mp4" aria-label="Two men in a car. The caption reads No Christians, either."></video>
+      <div id="answers" role="group" aria-label="Choose the movie"></div>
+      <p id="verdict" role="status"></p>
+      <div class="under" id="after" hidden><a id="keep" download>Save this GIF ↓</a><button id="next" type="button"></button></div>
+      <noscript>Turn on JavaScript to guess the movie and keep score.</noscript>
     </figure>
   </section>
   <section class="how" aria-labelledby="screens"><h2 id="screens">Inside Peanut Gallery</h2>
@@ -48,7 +41,8 @@
     </div>
   </section>
 </main>
-<footer><span>Peanut Gallery</span><a href="https://github.com/robotdad/peanut-gallery/blob/main/LICENSE">MIT license</a></footer>
+<footer><a href="https://github.com/robotdad/peanut-gallery#readme">Set up Peanut Gallery</a><a href="https://github.com/robotdad/peanut-gallery/blob/main/LICENSE">MIT license</a></footer>
 
+<script src="quiz.js"></script>
 </body>
 </html>
