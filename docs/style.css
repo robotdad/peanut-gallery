@@ -42,16 +42,13 @@ blockquote { margin:0 0 16px; font:italic clamp(1.35rem,3vw,2rem)/1.2 Georgia,se
 .screenshots img { width:100%; height:auto; display:block; border-radius:6px }
 .screenshots figcaption { padding-bottom:0 }
 @media(max-width:760px){ .refinement,.screenshots { grid-template-columns:minmax(0,1fr); gap:18px } .screenshots figure:last-child { max-width:360px } }
-.game h1 {font-size:clamp(3.5rem,6.4vw,6rem)}
-.game .actions {margin-top:22px}
-.game figure {min-width:0}
-.game figcaption {padding-top:2px}
-#difficulty {font-weight:700;color:var(--tomato)}
-#clue {display:block; width:100%; aspect-ratio:16/10; object-fit:contain; background:#201915; border-radius:7px}
-#answers {display:flex; flex-wrap:wrap; gap:7px; margin-top:14px}
-#answers button,.game #next {min-height:44px}
-#answers .correct {background:var(--ink);color:var(--paper)}
-#answers button:disabled {opacity:1;cursor:default}
-#verdict:not(:empty) {margin-top:12px; font-weight:bold}
-#after[hidden] {display:none}
-@media(max-width:760px){.game{gap:16px}.game .lede{margin:12px 0}.game>div>p:not(.lede),.game .actions{display:none}}
+
+.examples { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:28px; margin-top:24px }
+.example { min-width:0 }
+.example img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; border-radius:7px; background:#211914 }
+.example figcaption strong,.example cite {display:block}
+.example cite {font-size:.95rem}
+.example figcaption a {flex-shrink:0;font-size:.9rem}
+.example p {padding:0 2px 6px}
+.hero .actions {margin-top:20px}
+@media(max-width:760px){.examples{grid-template-columns:minmax(0,1fr);gap:20px}}

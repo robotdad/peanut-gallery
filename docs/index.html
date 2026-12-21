@@ -12,22 +12,40 @@
 <body>
 <header><a class="brand" href="./"><img src="assets/mark.svg" width="48" height="48" alt="">Peanut Gallery</a><a href="https://github.com/robotdad/peanut-gallery">GitHub ↗</a></header>
 <main>
-  <section class="hero game" aria-labelledby="intro">
-    <div><h1 id="intro">Know what<br><em>this is from?</em></h1>
-      <p class="lede">Five deep cuts from our GIF collection. Watch the loop and pick the movie. The first one’s a warm-up.</p>
-      <p>Make your own with Peanut Gallery. Ask for a half-remembered line, find the scene, and send the GIF to the one person who’ll get it.</p>
+  <section class="hero" aria-labelledby="intro">
+    <div><h1 id="intro">There’s a GIF<br>for <em>that?</em></h1>
+      <p class="lede">Somewhere in your movie collection, a man comes to the door and says “Nose army.” Now you can send that to somebody.</p>
+      <p>Tell Peanut Gallery the line you remember or the joke you want to make. Chat finds the scene and helps you cut it for the group chat.</p>
       <div class="actions"><a class="button" href="https://github.com/robotdad/peanut-gallery#readme">Set up your gallery →</a></div>
     </div>
-    <figure id="quiz" aria-label="Guess the movie">
-      <figcaption><strong id="round">Round 1 of 5</strong><span id="difficulty">Easy</span></figcaption>
-      <video id="clue" controls loop playsinline muted preload="metadata" poster="assets/car.jpg" src="assets/car.mp4" aria-label="Two men in a car. The caption reads No Christians, either."></video>
-      <p id="caption-kind">Original dialogue</p>
-      <div id="answers" role="group" aria-label="Choose the movie"></div>
-      <p id="verdict" role="status"></p>
-      <div class="under" id="after" hidden><a id="keep" download>Save this GIF ↓</a><button id="next" type="button"></button></div>
-      <noscript>Turn on JavaScript to guess the movie and keep score.</noscript>
+    <figure class="example">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/doorstep.jpg"><img src="assets/doorstep.gif" alt="A man at the door repeats “Nose army. Um, nose army.”"></picture>
+      <figcaption><div><strong>Nose army</strong><cite>Schizopolis</cite></div><a href="assets/doorstep.gif" download aria-label="Save Nose army as a GIF">Save GIF ↓</a></figcaption>
+      <p>The second “Um, nose army” is why you keep the loop going.</p>
     </figure>
   </section>
+  <section class="how" aria-labelledby="examples"><h2 id="examples">More from the gallery</h2><div class="examples">
+    <figure class="example">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/car.jpg"><img loading="lazy" src="assets/car.gif" alt="Two men in a car. The driver adds “No Christians, either.”"></picture>
+      <figcaption><div><strong>No Christians, either.</strong><cite>Repo Man</cite></div><a href="assets/car.gif" download aria-label="Save No Christians, either. as a GIF">Save GIF ↓</a></figcaption>
+      <p>For the group chat that keeps adding rules.</p>
+    </figure>
+    <figure class="example">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/fork.jpg"><img loading="lazy" src="assets/fork.gif" alt="A warning at dinner, followed by Steve Martin fiddling with a corked fork."></picture>
+      <figcaption><div><strong>Don’t take the cork off the fork.</strong><cite>Dirty Rotten Scoundrels</cite></div><a href="assets/fork.gif" download aria-label="Save Don’t take the cork off the fork. as a GIF">Save GIF ↓</a></figcaption>
+      <p>The caption clears for Steve Martin. Give him a second with the fork.</p>
+    </figure>
+    <figure class="example">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/overhead.jpg"><img loading="lazy" src="assets/overhead.gif" alt="Two men stoop beneath a low ceiling and joke about overhead."></picture>
+      <figcaption><div><strong>Low overhead, my boy!</strong><cite>Being John Malkovich</cite></div><a href="assets/overhead.gif" download aria-label="Save Low overhead, my boy! as a GIF">Save GIF ↓</a></figcaption>
+      <p>Two men duck under the ceiling. One of them sees a business opportunity.</p>
+    </figure>
+    <figure class="example">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/kaiji.jpg"><img loading="lazy" src="assets/kaiji.gif" alt="A man reacts in front of flashing machines, captioned “IT saw the dependency tree.”"></picture>
+      <figcaption><div><strong>IT saw the dependency tree.</strong><cite>Kaiji 2 · Our caption</cite></div><a href="assets/kaiji.gif" download aria-label="Save IT saw the dependency tree. as a GIF">Save GIF ↓</a></figcaption>
+      <p>For the developer who only wanted to install one package.</p>
+    </figure>
+  </div></section>
   <section class="how" aria-labelledby="screens"><h2 id="screens">Inside Peanut Gallery</h2>
     <div class="screenshots">
       <figure><a href="assets/chat-preview.png"><img src="assets/chat-preview.png" loading="lazy" alt="Desktop chat with a preview of Michael Scott’s declaration and a box to ask for changes."></a><figcaption>Preview the cut in chat.</figcaption></figure>
@@ -44,6 +62,5 @@
 </main>
 <footer><a href="https://github.com/robotdad/peanut-gallery#readme">Set up Peanut Gallery</a><a href="https://github.com/robotdad/peanut-gallery/blob/main/LICENSE">MIT license</a></footer>
 
-<script src="quiz.js"></script>
 </body>
 </html>
