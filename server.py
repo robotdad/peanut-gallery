@@ -622,15 +622,21 @@ def chat(data: Turn, user: User, key: str | None = None):
     tools = gallery_tools.GalleryTools(data,user)
     if not chat_slots.acquire(timeout=2):
         return JSONResponse({"waiting": True}, status_code=202)
+    tools.trace("turn_start",editing=bool(data.cut))
     try:
         if HOSTED:
             if not ideas.WORKER.is_socket():
                 raise HTTPException(503,"Chat is offline. Check the agent service.")
-            return gallery_tools.request(context,tools)
-        return asyncio.run(gallery_tools.local(context,tools))
-    except HTTPException:
+            result=gallery_tools.request(context,tools)
+        else:
+            result=asyncio.run(gallery_tools.local(context,tools))
+        tools.trace("turn_end",changed=bool(result.get("cut") or result.get("matches")),calls=len(tools.calls))
+        return {**result,"trace_id":tools.trace_id}
+    except HTTPException as exc:
+        tools.trace("turn_error",status=exc.status_code)
         raise
-    except Exception:
+    except Exception as exc:
+        tools.trace("turn_error",error=type(exc).__name__)
         raise HTTPException(503,"Chat could not finish. Your draft is still here. Try again.") from None
     finally:
         chat_slots.release()

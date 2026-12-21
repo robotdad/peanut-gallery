@@ -3,6 +3,8 @@ import asyncio
 import json
 import uuid
 import difflib
+import time
+from pydantic import ValidationError
 
 import ideas
 import reels
@@ -33,8 +35,31 @@ class GalleryTools:
         self.room_hits=None
         self.result={}
         self.calls=[]
+        self.trace_id=uuid.uuid4().hex
+
+    def trace(self,event,**fields):
+        print(json.dumps(dict(event=event,edit_trace=self.trace_id,**fields)),flush=True)
 
     def invoke(self,name,args):
+        started=time.monotonic()
+        failure={}
+        try:
+            return self._invoke(name,args)
+        except Exception as exc:
+            frame=exc.__traceback__
+            while frame.tb_next:
+                frame=frame.tb_next
+            failure=dict(error=type(exc).__name__,site=frame.tb_frame.f_code.co_name,line=frame.tb_lineno)
+            if isinstance(exc,HTTPException):
+                failure["status"]=exc.status_code
+            if isinstance(exc,ValidationError):
+                failure["validation"]=[issue["type"] for issue in exc.errors(include_input=False)][:8]
+            raise
+        finally:
+            self.trace("tool_end",tool=name if isinstance(name,str) and name.isidentifier() and len(name)<40 else "unknown",
+                       elapsed_ms=round((time.monotonic()-started)*1000),**failure)
+
+    def _invoke(self,name,args):
         self.calls.append(name)
         if len(self.calls)>16:
             raise ValueError("Tool budget exceeded")
