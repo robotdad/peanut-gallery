@@ -405,7 +405,7 @@ def refresh_dialogue():
             _caption_refresh[db] = time.monotonic()
 
 
-def reaction_hits(phrases, limit=6, *, within_title=""):
+def reaction_hits(phrases, limit=6, *, within_title="", occurrences=False):
     import sqlite3
     from contextlib import closing
     db,_ = caption_database()
@@ -450,10 +450,11 @@ def reaction_hits(phrases, limit=6, *, within_title=""):
                 "WHERE dialogue MATCH ?"+scope+" ORDER BY rank LIMIT 24", (query,*source_ids))
             for rowid,line,a,b,sid,rank in rows:
                 score = (-rank, -abs(len(line)-36))
-                if sid not in matches or score > matches[sid][0]:
-                    matches[sid]=(score,rowid,line,a,b)
+                key = (sid, rowid if occurrences else 0)
+                if key not in matches or score > matches[key][0]:
+                    matches[key]=(score,rowid,line,a,b)
         out = []
-        for sid,(_,rowid,line,a,b) in sorted(matches.items(),key=lambda pair:pair[1][0],reverse=True):
+        for (sid,_),(_,rowid,line,a,b) in sorted(matches.items(),key=lambda pair:pair[1][0],reverse=True):
             kind,path,track,stamp = con.execute("SELECT kind,path,track,stamp FROM sources WHERE id=?",(sid,)).fetchone()
             path,track = Path(path),Path(track)
             try:

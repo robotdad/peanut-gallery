@@ -272,6 +272,16 @@ class Troop(unittest.TestCase):
             self.assertEqual(self.owner.post("/api/search", json={"kind":"Movies","query":"tiny"}).status_code,503)
             self.assertEqual(self.owner.get("/g/"+key).content[:3],b"GIF")
 
+    def test_title_search_returns_both_deliveries_and_context(self):
+        self.clip.with_suffix(".srt").write_text(
+            "1\n00:00:00,100 --> 00:00:00,500\nCoffee, please\n\n"
+            "2\n00:00:00,600 --> 00:00:01,200\nHe repeats her order.\n\n"
+            "3\n00:00:01,500 --> 00:00:02,700\nCoffee, please\n", encoding="utf8")
+        tools=gallery_tools.GalleryTools(server.Turn(query="his echo"), {"uid":"probe"})
+        found=tools.invoke("find_scenes", {"title":"Tiny Reel","quote":"Coffee, please"})
+        self.assertEqual(sorted(item["start"] for item in found["matches"]), [0,1.15])
+        self.assertTrue(all("He repeats her order." in item["nearby"] for item in found["matches"]))
+
     def test_agent_tools_use_real_dialogue_and_scoped_sources(self):
         data=server.Turn(query="coffee please",provider="codex")
         tool=gallery_tools.GalleryTools(data,{"uid":"probe","owner":False})

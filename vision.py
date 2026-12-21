@@ -45,7 +45,10 @@ def shots(np, frames):
     for i in np.argsort(-delta):
         near = delta[max(0, i-6):i+7]
         boundary = int(i)+1
-        if (delta[i] >= max(21, 2.6*np.median(near)) and
+        baseline = np.median(near)
+        # A cut between dim, nearly still portraits can have a smaller absolute delta.
+        hard_cut = delta[i] >= max(21, 2.6*baseline) or delta[i] >= max(16, 7*baseline)
+        if (hard_cut and
                 min(abs(boundary-p) for p in [*points, len(frames)]) >= 4):
             points.append(boundary)
         if len(points) == 10:

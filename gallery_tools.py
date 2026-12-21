@@ -24,6 +24,7 @@ class GalleryTools:
     def __init__(self,data,user):
         self.data,self.user=data,user
         self.hits=[]
+        self.selected_delivery=None
         self.reactions=[]
         self.inspected={}
         self.group_shots={}
@@ -134,6 +135,7 @@ class GalleryTools:
                 raise HTTPException(422,"Describe up to four visible subjects or actions.")
             source=reels.library(self.user["uid"],media.kind).source_details(media.source,fingerprint_source=False)["source"]
             return dict(current_start=cut.start,current_end=cut.end,
+                evidence_limit="Ranked visual descriptions estimate composition. They do not verify character identity, change the selected footage, or confirm browser playback.",
                 **vision.audition(source["path"],max(0,cut.start-1.5),min(source["duration"],cut.end+1.5),descriptions))
         if name == "inspect_reactions":
             hits=args["hits"]
@@ -201,7 +203,14 @@ class GalleryTools:
                 raise ValueError("Provide remembered dialogue")
             index=scenes.library()
             videos=scenes.candidates(index,ideas.Pitch(title=title,scene="Search",captions=[""])) if title else index.videos
-            found=scenes.dialogue(videos,[quote],set(),5)
+            nearby = {}
+            found = []
+            if title:
+                for video, hit, context in scenes.reaction_hits([quote], limit=8, within_title=title, occurrences=True):
+                    found.append((video, hit))
+                    nearby[(video.path,hit[0])] = context
+            if not found:
+                found=scenes.dialogue(videos,[quote],set(),5)
             if not found:
                 found=[(video,hit) for video,hit,_ in scenes.reaction_hits([quote],limit=5,within_title=title)]
             if not found:
@@ -233,13 +242,16 @@ class GalleryTools:
                             found.append((video, (hit["start"], hit["end"], hit["text"])))
                             break
             self.hits=[]
+            contexts=[]
             for video,(a,b,line) in found:
+                contexts.append(nearby.get((video.path,a), []))
                 sid=scenes.source_id(self.user["uid"],video)
                 self.hits.append(dict(kind=video.kind,source=sid,label=video.label,
                     title=video.label,scene="Verified dialogue",quote=line,
                     captions=[],start=round(max(0,a-.35),3),end=round(min(b+.55,a+11.6),3)))
             return {"matches":[dict(index=i+1,title=h["label"],quote=h["quote"],
-                        start=h["start"],end=h["end"]) for i,h in enumerate(self.hits)],
+                        start=h["start"],end=h["end"],nearby=contexts[i]) for i,h in enumerate(self.hits)],
+                    "selection_guidance":"For an echo or correction compare the occurrences and neighboring dialogue against the current take. Choose the distinct delivery before describing a replacement.",
                     "matching_titles":[v.label for v in videos[:8]] if title else [],
                     "partial":index.partial, "indexed":sum(bool(v.lines) for v in videos)}
         if name=="choose_scene":
@@ -257,6 +269,7 @@ class GalleryTools:
             pick["start"],pick["end"]=vision.loop_bounds(details["path"],pick["start"],subtitle_end)
             if not pick["captions"]:
                 pick["lines"]=vision.paced_words(details["path"],pick["start"],pick["end"],pick["quote"])
+            self.selected_delivery=(pick["start"],pick["end"])
             timed=pick.get("lines",[])
             self.data.media=media
             self.data.duration=details["duration"]
@@ -300,6 +313,10 @@ class GalleryTools:
                 change.start_shift=start-current.start
                 change.end_shift=end-current.end
             cut=versions.apply(self.data,change)
+            if self.selected_delivery and not change.search_adjacent:
+                first,last=self.selected_delivery
+                if cut.start>=last or cut.end<=first:
+                    raise HTTPException(422,"That window completely misses the selected delivery. Keep its dialogue or choose a different occurrence.")
             self.data.cut=cut
             if "matches" in self.result:
                 pick=self.result["matches"]["ready"][0]

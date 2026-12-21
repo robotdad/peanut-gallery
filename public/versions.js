@@ -136,11 +136,25 @@ function gifChat(root,draft,run=false){
     const words=take.cut.caption||take.cut.lines.map(l=>l.text).join(" ")
     const title=original?take.title:(words||take.label).slice(0,70)
     if(original&&take.source.source!==takes[0].source.source)draft.separate=true
+    const previous=latest()
+    if(previous?.blob?.size===blob.size){
+      const a=new Uint8Array(await blob.arrayBuffer())
+      const b=new Uint8Array(await previous.blob.arrayBuffer())
+      if(a.every((byte,i)=>byte===b[i]))throw Error("That edit produced the same GIF. Your previous preview is still here.")
+    }
+    if(!alive())return
     takes.push({...take,blob,title})
     if(takes.length>7)takes.splice(1,1)
     draft.suggestions=null
-    if(answer)say(answer)
     display()
+    try{
+      await sample.decode()
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    }catch(error){
+      if(alive()){takes.pop();display()}
+      throw Error("The new preview could not be displayed.")
+    }
+    if(alive()&&answer)say(answer)
   }
   function options(data){
     list.replaceChildren()
@@ -246,7 +260,15 @@ function gifChat(root,draft,run=false){
         const pick=ready[scene-1]
         return choose({...pick,silent:caption>0&&!ready[caption-1].captions[0],caption:caption?ready[caption-1].captions[0]:""},result.reply)
       }
-      if(result.reply&&!result.cut&&!result.matches)say(result.reply)
+      if(result.reply&&!result.cut&&!result.matches){
+        if(take&&!result.youtube){
+          const note=document.createElement("small")
+          note.className="chatStatus"
+          note.textContent="Preview unchanged"
+          messages.append(note)
+        }
+        say(result.reply)
+      }
       if(result.youtube){
         const offer=result.youtube
         const link=document.createElement("a")
@@ -271,6 +293,7 @@ function gifChat(root,draft,run=false){
         const cut=result.cut
         const text=cut.caption||cut.lines.map(l=>l.text).join(" / ")
         await render({...take,cut},result.reply||"")
+        if(alive()&&!draft.results?.creative)list.replaceChildren()
       }
     })
   }
