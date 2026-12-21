@@ -254,13 +254,13 @@ def storyboard_page(board,page):
     return {**labelled_sheet(frames),"pages":math.ceil(total/36),"approximate_timestamps":True}
 
 
-def excerpt_sheet(path,offset):
+def excerpt_sheet(path,offset,*,seek=0,duration=20,fps=2):
     w,h=160,90
-    raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file","-i",str(path),
-        "-t","20","-an","-vf",f"fps=2,scale={w}:{h}","-threads","1","-pix_fmt","rgb24",
+    raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file","-ss",str(seek),"-i",str(path),
+        "-t",str(duration),"-an","-vf",f"fps={fps},scale={w}:{h}","-threads","1","-pix_fmt","rgb24",
         "-f","rawvideo","-"],capture_output=True,timeout=30,check=True).stdout
     size=w*h*3
-    return labelled_sheet([(offset+i*.5,Image.frombytes("RGB",(w,h),raw[i*size:(i+1)*size]))
+    return labelled_sheet([(offset+i/fps,Image.frombytes("RGB",(w,h),raw[i*size:(i+1)*size]))
                            for i in range(len(raw)//size)])
 
 

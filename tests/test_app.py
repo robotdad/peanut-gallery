@@ -674,6 +674,10 @@ class Troop(unittest.TestCase):
         pick = tools.result["matches"]["ready"][0]
         self.assertEqual((pick["start"], pick["end"], pick["silent"]), (1, 4, True))
         self.assertEqual(turn.media.source, first["id"])
+        tools.invoke("trim_preview", {"start": .5, "end": 2})
+        self.assertEqual((turn.cut.start,turn.cut.end), (1.5,3))
+        with self.assertRaises(server.HTTPException):
+            tools.invoke("trim_preview", {"start": 0, "end": 2})
         with self.assertRaises(server.HTTPException):
             tools.invoke("choose_youtube", {"start": 5, "end": 10})
         self.assertEqual(self.guest.get("/api/imports").json(), [])

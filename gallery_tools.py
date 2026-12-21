@@ -310,10 +310,27 @@ class GalleryTools:
             return {"selected":pick["label"],"actual_dialogue":pick["quote"],
                     "caption":pick["captions"][0] if pick["captions"] else pick["quote"],
                     "start":pick["start"],"end":pick["end"],"original_window_end":subtitle_end,"timed_lines":timed}
-        if name=="edit_current":
+        if name=="inspect_preview_frames":
+            media,cut=self.data.media,self.data.cut
+            if not cut or not media or media.kind!="youtube":
+                raise HTTPException(422,"Frame sheets are available for an attached YouTube clip.")
+            tool=reels.library(self.user["uid"],media.kind)
+            source=tool.source_details(media.source,fingerprint_source=False)["source"]
+            duration=cut.end-cut.start
+            rate=max(1,min(10,int(40/duration)))
+            return dict(preview_seconds=round(duration,3),
+                        **reels.excerpt_sheet(source["path"],0,seek=cut.start,duration=duration,fps=rate))
+        if name in ("trim_preview","edit_current"):
             if not self.data.cut:
                 raise ValueError("No current GIF")
-            change=versions.Change.model_validate(args["change"])
+            if name=="trim_preview":
+                start,end=float(args["start"]),float(args["end"])
+                duration=round(self.data.cut.end-self.data.cut.start,3)
+                if not 0<=start<end<=duration:
+                    raise HTTPException(422,f"Keep a range between 0 and {duration} seconds in the current preview.")
+                change=versions.Change(start_shift=start,end_shift=end-duration)
+            else:
+                change=versions.Change.model_validate(args["change"])
             if change.search_adjacent and not change.keep_shot:
                 raise HTTPException(422, "Name the nearby shot to keep.")
             if change.keep_shot or change.remove_shot:

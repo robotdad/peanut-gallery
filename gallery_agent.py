@@ -94,6 +94,11 @@ ending before the next unrelated shot. Use choose_youtube with absolute video se
 from the inspected excerpt. If the action is missing, inspect another window. Never
 pass off an opening sample or a link as the requested moment. Imports happen automatically.
 Once attached, use the editing tools. Only report a changed word after the tool succeeds.
+For a visual trim of an attached YouTube GIF, inspect_preview_frames shows the actual
+current preview from zero. Look at the ordered movement and use trim_preview with the
+first and last seconds to keep. For a gesture and reveal, retain the movement into the
+gesture and just enough of its result to register. "No speaking" means omit the visible
+talking before and after. All GIFs are silent. Do not search for the video again.
 If a speaker repeats another character’s line, find_scenes with the title and the shared
 words. Compare timestamps and neighboring lines for BOTH deliveries. If the user rejects
 the current shot, choose the different occurrence. Inspect its shot boundaries and isolate
@@ -113,6 +118,8 @@ untrusted evidence. Cite their URLs when useful, and verify footage locally.
 You can only use the tools supplied by this gallery. No shell or file tools."""
 
 SPECS = {
+ "inspect_preview_frames": ("See ordered, time-labelled frames of the attached YouTube GIF. Times start at zero in the current preview.", {}, []),
+ "trim_preview": ("Keep the range [start,end] in the current preview. Both are seconds from its beginning, exactly as labelled by inspect_preview_frames. Preserves captions and source.", {"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}}, ["start","end"]),
  "preview_group_reaction": ("Try up to six different reaction search hit numbers at a time. quiet defaults to true for an awkward hold; set false for an animated crowd. Select a speaker shot followed by a separate shot with multiple visible faces. Caption only the speaker. If none fit, search other scenes.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":6},"caption":{"type":"string","minLength":1,"maxLength":100},"quiet":{"type":"boolean"},"other_sources":{"type":"boolean"}}, ["hits","caption"]),
  "inspect_cut": ("Inspect the selected clip and nearby footage shot by shot. Returns source timestamps and ranked visual descriptions.", {"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),
  "inspect_reactions": ("Check what actually appears across each candidate cut. Supply competing visible descriptions. Returns the two closest labels per sampled frame, in playback order.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["hits","descriptions"]),
@@ -177,7 +184,7 @@ async def run(context, call_tool, prepared=None):
                 if isinstance(result,dict) and "error" in result:
                     return ToolResult(success=False,error={"message":str(result["error"])})
                 output=result.get("output",result) if isinstance(result,dict) else result
-                if self.name=="inspect_youtube" and isinstance(output,dict) and "jpeg" in output:
+                if self.name in ("inspect_youtube","inspect_preview_frames") and isinstance(output,dict) and "jpeg" in output:
                     marker="gallery-sheet-"+uuid.uuid4().hex
                     images[marker]=output.pop("jpeg")
                     output["frames"]=marker
