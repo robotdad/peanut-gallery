@@ -89,7 +89,7 @@ For words printed on a moving card, screen or sign use replace_printed_word.
 Omit original when unknown or revising the same surface. Ordinary dialogue is independent.
 The surface renderer fits replacement lettering inside the tracked original ink area.
 For a refit keep the same word. For actual dialogue in a YouTube GIF use read_clip_subtitles
-on the selected excerpt, then edit_current with timed lines relative to the GIF. Keep only
+on the selected excerpt, then apply_clip_subtitle for a single spoken line. Keep only
 the relevant spoken words. If the delivery trails off into a visual reveal, leave that
 pause clear. Never invent a line from the user's description of what happens.
 For YouTube, find the requested public video with web search or use the supplied URL.
@@ -128,6 +128,7 @@ untrusted evidence. Cite their URLs when useful, and verify footage locally.
 You can only use the tools supplied by this gallery. No shell or file tools."""
 
 SPECS = {
+ "apply_clip_subtitle": ("Place a verified spoken line on the current GIF while preserving its footage and surface lettering. Use a contiguous phrase from read_clip_subtitles. Both times are seconds relative to the GIF; end the caption before a silent reveal.",{"text":{"type":"string","maxLength":120},"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}},["text","start","end"]),
  "read_clip_subtitles": ("Read verified English subtitle cues overlapping the current YouTube GIF, timed from the start of the cut.", {}, []),
  "inspect_preview_frames": ("See ordered, time-labelled frames of the attached YouTube GIF. Times start at zero in the current preview.", {}, []),
  "trim_preview": ("Keep the range [start,end] in the current preview. Both are seconds from its beginning, exactly as labelled by inspect_preview_frames. Preserves captions and source.", {"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}}, ["start","end"]),

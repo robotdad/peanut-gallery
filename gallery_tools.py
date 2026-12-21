@@ -99,10 +99,30 @@ class GalleryTools:
             self.data.cut=versions.Cut(start=start,end=pick["end"],caption=caption)
             self.result={"matches":dict(ready=[pick],leads=[],missing=[],indexed=0,partial=False)}
             return {"selected":label,"video_start":start+offset,"video_end":end+offset}
-        if name=="read_clip_subtitles":
+        if name in ("read_clip_subtitles","apply_clip_subtitle"):
             if not self.data.media or self.data.media.kind!="youtube" or not self.data.cut:
                 raise HTTPException(422,"Select a YouTube excerpt first.")
-            return reels.clip_transcript(self.user["uid"],self.data.media.source,self.data.cut)
+            transcript=reels.clip_transcript(self.user["uid"],self.data.media.source,self.data.cut)
+            if name=="read_clip_subtitles":
+                return transcript
+            import re
+            cut=self.data.cut
+            start,end=round(float(args["start"]),3),round(float(args["end"]),3)
+            text=str(args["text"]).strip()
+            def words(s):
+                return " ".join(re.findall(r"\w+",s.casefold()))
+            quote=words(text)
+            if not quote or not any(c["start"]<end and c["end"]>start and
+                    (" "+quote+" ") in (" "+words(c["text"])+" ") for c in transcript["cues"]):
+                raise HTTPException(422,"Use words from a subtitle cue overlapping the selected time.")
+            line=versions.Line(start=start,end=end,text=text)
+            cut=versions.apply(self.data,versions.Change(lines=[line]))
+            self.data.cut=cut
+            if "matches" in self.result:
+                self.result["matches"]["ready"][0].update(lines=[line.model_dump()],captions=[],silent=False)
+            else:
+                self.result={"cut":cut.model_dump()}
+            return {"applied":line.model_dump(),"seconds":round(cut.end-cut.start,3)}
         if name == "replace_printed_word":
             import server
             cut, media = self.data.cut, self.data.media
