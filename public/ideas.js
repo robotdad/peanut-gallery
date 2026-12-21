@@ -16,7 +16,7 @@ function showChoice(root,pick,mode){
   if(mode==="YouTube"){
     const url="https://www.youtube.com/results?search_query="+encodeURIComponent(pick.title+" "+pick.scene)
     block.innerHTML+='<a class="btn secondary" href="'+url+'" target="_blank" rel="noreferrer">Search YouTube ↗</a>'+
-      '<small>Paste a permitted clip below. Your caption will come with it.</small>'
+      '<small>Paste a video link below. Your caption will come with it.</small>'
   }
   root.prepend(block)
 }

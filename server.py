@@ -661,13 +661,11 @@ def search(data: Search, user: User):
 class YouTube(Model):
     url: str = Field(max_length=500)
     start: int = Field(ge=0, le=86400)
-    permitted: StrictBool
+    permitted: StrictBool | None = None  # Older tabs still send this field.
 
 
 @app.post("/api/import")
 def youtube(data: YouTube, user: User):
-    if not data.permitted:
-        raise HTTPException(403, "Confirm permission first.")
     with reels.work:
         reels.expire()
         folder, label = reels.fetch(user["uid"], data.url, data.start)

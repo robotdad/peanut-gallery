@@ -28,6 +28,8 @@ class GalleryTools:
         self.reactions=[]
         self.inspected={}
         self.group_shots={}
+        self.youtube_excerpt=None
+        self.youtube_board=None
         self.room_hits=None
         self.result={}
         self.calls=[]
@@ -36,14 +38,42 @@ class GalleryTools:
         self.calls.append(name)
         if len(self.calls)>16:
             raise ValueError("Tool budget exceeded")
-        if name == "offer_youtube":
-            key = reels.youtube_id(str(args["url"]))
-            start, duration = int(args["start"]), float(args["duration"])
-            if not 0 <= start <= 86400 or not 0 < duration <= 12:
-                raise ValueError("Invalid clip range")
-            self.result = {"youtube": dict(url=f"https://www.youtube.com/watch?v={key}",
-                                          start=start, duration=duration)}
-            return {"awaiting_attachment": True}
+        if name=="inspect_youtube":
+            key=reels.youtube_id(args["url"])
+            if args["mode"]=="storyboard":
+                if self.youtube_board is None or self.youtube_board[0]!=key:
+                    self.youtube_board=(key,reels.youtube_storyboard(key))
+                return reels.storyboard_page(self.youtube_board[1],int(args.get("page",0)))
+            offset=int(args.get("start",0))
+            if not 0<=offset<=86400:
+                raise ValueError("Invalid excerpt start")
+            with reels.work:
+                reels.expire()
+                folder,label=reels.fetch(self.user["uid"],args["url"],offset)
+            tool=reels.library(self.user["uid"],"youtube")
+            source=reels.resolve(tool,folder,"clip.mp4")
+            duration=tool.source_details(source,fingerprint_source=False)["source"]["duration"]
+            result=reels.excerpt_sheet(folder/"clip.mp4",offset)
+            result["available_range"]=[offset,round(offset+duration,3)]
+            self.youtube_excerpt=(source,label,offset,duration)
+            return result
+        if name=="choose_youtube":
+            if not self.youtube_excerpt:
+                raise HTTPException(422,"Inspect a video excerpt before selecting a cut.")
+            source,label,offset,duration=self.youtube_excerpt
+            start,end=float(args["start"])-offset,float(args["end"])-offset
+            if not 0<=start<end<=duration+.001 or end-start>12:
+                raise HTTPException(422,"Choose up to twelve seconds inside the inspected excerpt.")
+            caption=str(args.get("caption",""))[:100]
+            pick=dict(kind="youtube",source=source,label=label,title=label,scene="Video excerpt",quote="",
+                      start=start,end=min(end,duration),captions=[caption],silent=not caption)
+            import server
+            self.data.media=server.Selection(kind="youtube",source=source)
+            self.data.duration=duration
+            self.data.flattened=False
+            self.data.cut=versions.Cut(start=start,end=pick["end"],caption=caption)
+            self.result={"matches":dict(ready=[pick],leads=[],missing=[],indexed=0,partial=False)}
+            return {"selected":label,"video_start":start+offset,"video_end":end+offset}
         if name == "replace_printed_word":
             import server
             cut, media = self.data.cut, self.data.media

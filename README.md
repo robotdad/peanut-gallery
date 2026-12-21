@@ -17,7 +17,7 @@ Use a sibling checkout named `outtake` with Python 3.12 in its `.venv`. Install 
 1. Open **Start Peanut Gallery.cmd** on the Windows media host. If it is already running, visit [Peanut Gallery](http://127.0.0.1:8787).
 2. Browse immediately. The launcher uses `server.py --workstation` with one persistent local gallery. It creates no account, password or session. Anyone who can reach this computer's loopback port can use the gallery, media library and any enabled provider as the operator. Never forward or proxy this port. The launcher rejects TROOP_ORIGIN.
 3. Choose **Make a GIF → Chat**. Describe the situation, a line or a scene. Gallery search still filters saved GIFs as you type. When there are no matches, Enter or **Start a GIF chat** sends your idea.
-4. Peanut Gallery searches for scenes and automatically renders the first timed match. Ask for a different scene, a rewrite or a tighter cut in the same chat. **Library** opens the detailed source picker. **YouTube** starts from a permitted clip.
+4. Peanut Gallery searches for scenes and automatically renders the first timed match. Ask for a different scene, a rewrite or a tighter cut in the same chat. **Library** opens the detailed source picker. **YouTube** starts from a video link.
 5. Choose **Save GIF…** to keep a draft. New GIFs use the current caption as their title by default. Choose **Keep in Mine** or **Add to All GIFs** on this workstation. You can move your GIF between these views later. Both stay local and are accessible to anyone using this workstation gallery.
 
 The local command uses the existing sibling Outtake virtual environment. Stop it with Ctrl+C in its console. For a background launch check the listener and process command line before stopping that specific server. No startup service is installed. One Uvicorn process owns the worker lock. Do not run multiple workers against one data directory.
@@ -28,7 +28,7 @@ Try “IT won't let me install packages” or “Kirk screaming Khan but instead
 
 - **Scenes & captions** shows matched dialogue, proposed captions and thumbnails. Choose an option or say “Try scene 2.” Ask for “three drier captions” and follow up with “use caption 2.” The conversation and unsaved previews stay in memory until you leave the editor.
 - **Possible scenes** means the library has a candidate source. The app checks searchable embedded tracks for a match and can ask for a line if the moment is uncertain.
-- **Bring your own clip** carries the caption into the source picker. A permitted YouTube clip returns to chat after import. No download starts until you confirm permission and choose **Fetch clip**.
+- **Bring your own clip** carries the caption into the source picker. Chat can find a video, inspect its public storyboard and a short excerpt, and preview the requested moment. The manual picker also accepts a link and offset.
 
 The workstation launcher enables subscription chat. Amplifier Agent runs the conversation with a limited set of gallery tools. It searches actual subtitles, optionally uses web search to identify the scene, selects a verified match and edits the current draft. The app displays the Agent's reply without adding a greeting or narration. A bare remembered quote keeps the source dialogue. A new joke or replacement caption requires a creative request.
 

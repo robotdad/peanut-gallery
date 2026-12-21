@@ -261,32 +261,13 @@ function gifChat(root,draft,run=false){
         return choose({...pick,silent:caption>0&&!ready[caption-1].captions[0],caption:caption?ready[caption-1].captions[0]:""},result.reply)
       }
       if(result.reply&&!result.cut&&!result.matches){
-        if(take&&!result.youtube){
+        if(take){
           const note=document.createElement("small")
           note.className="chatStatus"
           note.textContent="Preview unchanged"
           messages.append(note)
         }
         say(result.reply)
-      }
-      if(result.youtube){
-        const offer=result.youtube
-        const link=document.createElement("a")
-        link.href=offer.url
-        link.target="_blank"
-        link.rel="noopener noreferrer"
-        link.textContent="View clip on YouTube"
-        reply.append(link)
-        button(reply,"I have permission to use this YouTube clip",()=>work(async()=>{
-          const media=await api("import",{url:offer.url,start:offer.start,permitted:true})
-          const selection={kind:"youtube",source:media.id}
-          const info=await api("details",selection)
-          const cut={start:0,end:Math.min(offer.duration,info.duration),caption:"",position:"bottom",lines:[],subtitles:false}
-          const source={...info,...selection,flattened:false}
-          const next=await api("chat",{...body,cut,media:selection,duration:info.duration})
-          if(alive())await render({cut:next.cut||cut,source,title:media.label,label:media.label},next.reply)
-        }))
-        return
       }
       if(result.matches)return present(result.matches,result.reply)
       if(take&&result.cut){

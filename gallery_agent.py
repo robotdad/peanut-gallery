@@ -86,9 +86,14 @@ the original line. For an exact remembered quote continue to use find_scenes and
 choose_scene with its real dialogue. Do not convert quote requests to pitches.
 For words printed on a moving card, screen or sign use replace_printed_word.
 Omit original when unknown or revising the same surface. Ordinary dialogue is independent.
-When a request calls for YouTube, use offer_youtube with the supplied link or a real link
-found by web search. The gallery lets the person approve the clip in chat. If a clip is
-already attached (attached_clip.source is youtube), approval and import have happened. Use the editing tools on that footage now. Never report a word as replaced until the tool succeeds.
+For YouTube, find the requested public video with web search or use the supplied URL.
+Inspect its storyboard with inspect_youtube, then inspect an excerpt around the visible
+action. The numbered frames are time in seconds. For a transformation look for the FIRST
+change in the same subject, then select a short loop containing both the setup and reveal,
+ending before the next unrelated shot. Use choose_youtube with absolute video seconds
+from the inspected excerpt. If the action is missing, inspect another window. Never
+pass off an opening sample or a link as the requested moment. Imports happen automatically.
+Once attached, use the editing tools. Only report a changed word after the tool succeeds.
 If a speaker repeats another character’s line, find_scenes with the title and the shared
 words. Compare timestamps and neighboring lines for BOTH deliveries. If the user rejects
 the current shot, choose the different occurrence. Inspect its shot boundaries and isolate
@@ -112,7 +117,8 @@ SPECS = {
  "inspect_cut": ("Inspect the selected clip and nearby footage shot by shot. Returns source timestamps and ranked visual descriptions.", {"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),
  "inspect_reactions": ("Check what actually appears across each candidate cut. Supply competing visible descriptions. Returns the two closest labels per sampled frame, in playback order.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["hits","descriptions"]),
  "replace_printed_word": ("Track the current shot's printed word, or change the word on an existing track.", {"text":{"type":"string","maxLength":80},"original":{"type":"string","maxLength":80}}, ["text"]),
- "offer_youtube": ("Offer a public YouTube clip for the person to attach in chat. Start is seconds into the video. Duration is the desired GIF length in seconds.", {"url":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":86400},"duration":{"type":"number","exclusiveMinimum":0,"maximum":12}}, ["url","start","duration"]),
+ "inspect_youtube": ("Look at time-labelled pictures from a public video. For overview use storyboard (page 0 first, subsequent pages continue). For readable half-second frames use excerpt, starting several seconds before the suspected moment.", {"url":{"type":"string"},"mode":{"type":"string","enum":["storyboard","excerpt"]},"start":{"type":"integer","minimum":0,"maximum":86400},"page":{"type":"integer","minimum":0,"maximum":100}}, ["url","mode"]),
+ "choose_youtube": ("Preview a cut inside the last inspected excerpt. Use absolute video seconds. Include the action and payoff. Caption is optional.", {"start":{"type":"number"},"end":{"type":"number"},"caption":{"type":"string","maxLength":100}}, ["start","end"]),
  "search_reactions": ("Search the private caption index for ONE comic beat. Supply up to eight alternative short phrases or SDH cues, not a movie title. Returns grounded lines and nearby context.", {"phrases":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8}}, ["phrases"]),
  "offer_scenes": ("Offer up to three strong pairings. Use an empty caption to recommend the original dialogue, or a rewrite within that hit's caption budget. Explain why the moment fits.", {"choices":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"hit":{"type":"integer"},"caption":{"type":"string"},"reason":{"type":"string"},"silent":{"type":"boolean"},"start":{"type":"number"},"end":{"type":"number"}},"required":["hit","caption","reason"],"additionalProperties":False}}}, ["choices"]),
  "mix_scene": ("Use a displayed scene with a displayed caption. Numbers start at one. Set caption to zero for the original dialogue.", {"scene":{"type":"integer"},"caption":{"type":"integer"}}, ["scene","caption"]),
@@ -160,6 +166,7 @@ async def run(context, call_tool, prepared=None):
        "config":{"default_model":MODEL,"token_file_path":subscription_path(),
                  "login_on_mount":False,"timeout":75,"use_streaming":False}}],
        tools=[],agents={},hooks=[])
+    images = {}
     class Tool:
         def __init__(self,name,spec):
             self.name,self.description=name,spec[0]
@@ -169,7 +176,12 @@ async def run(context, call_tool, prepared=None):
                 result=await call_tool(self.name,input)
                 if isinstance(result,dict) and "error" in result:
                     return ToolResult(success=False,error={"message":str(result["error"])})
-                return ToolResult(success=True,output=result.get("output",result) if isinstance(result,dict) else result)
+                output=result.get("output",result) if isinstance(result,dict) else result
+                if self.name=="inspect_youtube" and isinstance(output,dict) and "jpeg" in output:
+                    marker="gallery-sheet-"+uuid.uuid4().hex
+                    images[marker]=output.pop("jpeg")
+                    output["frames"]=marker
+                return ToolResult(success=True,output=output)
             except Exception:
                 return ToolResult(success=False,error={"message":"The gallery tool could not complete that operation. Try another search or explain the limitation."})
     async def turn(ctx):
@@ -182,6 +194,16 @@ async def run(context, call_tool, prepared=None):
                     original=provider._build_payload
                     def with_web(request, *, default_model=None, original=original):
                         payload=original(request,default_model=default_model)
+                        for item in payload.get("input",[]):
+                            if not isinstance(item,dict) or item.get("type")!="function_call_output":
+                                continue
+                            value=item.get("output")
+                            if isinstance(value,str):
+                                for marker,jpeg in images.items():
+                                    if marker in value:
+                                        item["output"]=[{"type":"input_text","text":value.replace(marker,"attached frames")},
+                                                        {"type":"input_image","image_url":"data:image/jpeg;base64,"+jpeg}]
+                                        break
                         if request.tools:
                             payload.setdefault("tools",[]).append({"type":"web_search"})
                         return payload

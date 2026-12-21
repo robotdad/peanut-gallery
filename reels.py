@@ -1,4 +1,7 @@
 """The media boundary. Only server-selected roots and retained source IDs enter Outtake."""
+import base64
+from email import message_from_bytes
+import io
 import hashlib
 import json
 import os
@@ -15,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
 from outtake import Outtake, OuttakeError, Settings
-from PIL import ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 HOME = Path(__file__).resolve().parent
 DATA = Path(os.getenv("TROOP_DATA", HOME.parent / "projects" / "loop-troop")).resolve()
@@ -196,6 +199,71 @@ def expire():
                 clip.unlink(missing_ok=True)
 
 
+def youtube_storyboard(key):
+    """Read only the public thumbnail track, with bounds on time, size and tile count."""
+    url = "https://www.youtube.com/watch?v=" + key
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "board.mhtml"
+        try:
+            result = subprocess.run(["yt-dlp", "--ignore-config", "--no-playlist", "--no-progress",
+                "--match-filter", "!is_live & !was_live & duration<=14400", "--max-filesize", "16M",
+                "--socket-timeout", "10", "--retries", "1", "-f", "sb0",
+                "--print", "%(rows)d %(columns)d %(fps)f %(duration)d", "--no-simulate",
+                "-o", str(path), url], capture_output=True, timeout=50, check=True)
+            rows, cols, fps, duration = map(float,result.stdout.split())
+            if not (0<rows*cols<=400 and 0<fps<=10 and 0<duration<=14400 and path.stat().st_size<=16*1024**2):
+                raise ValueError()
+            parts = [part.get_payload(decode=True) for part in message_from_bytes(path.read_bytes()).walk()
+                     if part.get_content_maintype()=="image"]
+            if not parts:
+                raise ValueError()
+            return parts,int(rows),int(cols),fps,duration
+        except (ValueError,OSError,subprocess.SubprocessError):
+            raise HTTPException(422,"No usable storyboard for this video. Try an excerpt around a known scene.") from None
+
+
+def labelled_sheet(frames):
+    if not frames:
+        raise HTTPException(422,"No pictures in that range.")
+    sheet=Image.new("RGB",(6*160,((len(frames)+5)//6)*110))
+    draw=ImageDraw.Draw(sheet)
+    for i,(seconds,frame) in enumerate(frames):
+        x,y=i%6*160,i//6*110
+        sheet.paste(frame.resize((160,90)),(x,y))
+        draw.text((x+2,y+91),f"{seconds:.1f}s",fill="white")
+    buffer=io.BytesIO()
+    sheet.save(buffer,format="JPEG",quality=72)
+    return {"jpeg":base64.b64encode(buffer.getvalue()).decode(),"first_seconds":frames[0][0],
+            "last_seconds":frames[-1][0]}
+
+
+def storyboard_page(board,page):
+    import math
+    parts,rows,cols,fps,duration=board
+    total=min(len(parts)*rows*cols,math.ceil(duration*fps))
+    frames=[]
+    for i in range(page*36,min((page+1)*36,total)):
+        tile=i%(rows*cols)
+        if not frames or tile==0:
+            image=Image.open(io.BytesIO(parts[i//(rows*cols)]))
+            if image.width*image.height>24000000:
+                raise HTTPException(422,"Storyboard image is too large.")
+            w,h=image.width//cols,image.height//rows
+        x,y=tile%cols*w,tile//cols*h
+        frames.append((round(i/fps,1),image.crop((x,y,x+w,y+h))))
+    return {**labelled_sheet(frames),"pages":math.ceil(total/36),"approximate_timestamps":True}
+
+
+def excerpt_sheet(path,offset):
+    w,h=160,90
+    raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file","-i",str(path),
+        "-t","20","-an","-vf",f"fps=2,scale={w}:{h}","-threads","1","-pix_fmt","rgb24",
+        "-f","rawvideo","-"],capture_output=True,timeout=30,check=True).stdout
+    size=w*h*3
+    return labelled_sheet([(offset+i*.5,Image.frombytes("RGB",(w,h),raw[i*size:(i+1)*size]))
+                           for i in range(len(raw)//size)])
+
+
 def fetch(uid, link, start):
     """Reuse a private 20s excerpt. Never use arbitrary URLs, filenames, cookies or config."""
     key = youtube_id(link)
@@ -218,7 +286,7 @@ def fetch(uid, link, start):
                                 "--match-filter", "!is_live & !was_live",
                                 "--socket-timeout", "10", "--retries", "1",
                                 "--max-filesize", "500M", "-f",
-                                "bv[height<=720][ext=mp4][protocol=https]/b[height<=720][ext=mp4][protocol=https]",
+                                "bv[height<=480][vcodec^=avc][protocol=https]/b[height<=480][ext=mp4][protocol=https]/bv[height<=480][protocol^=m3u8]",
                                 "--download-sections", f"*{start}-{start + 20}",
                                 "--force-keyframes-at-cuts", "-o", "part.mp4", url],
                                cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

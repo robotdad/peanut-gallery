@@ -525,7 +525,6 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
   }else{
     source.innerHTML='<label>Video link<input id="link" type="url" placeholder="https://youtu.be/…"></label>'+
       '<label>Start at<input id="offset" value="0:00"></label><p>Fetch up to 20 seconds. Unused sources expire after seven days. Saved GIFs stay.</p>'+
-      '<label class="check"><input type="checkbox" id="rights">YouTube and the rights holder allow this download and use.</label>'+
       '<button id="fetch" class="primary">Fetch clip</button><div id="recent" class="results"></div>'
     const recent=$("#recent")
     api("imports").then(items=>{
@@ -545,10 +544,9 @@ function maker(mode="Idea",draft={query:$("#search").value.trim()},run=false){
       }catch{}
     }
     act($("#fetch"),async()=>{
-      if(!$("#rights").checked)throw Error("Confirm permission before fetching.")
       const btn=$("#fetch"), version=view
       btn.textContent="Getting your clip…"
-      const result=await api("import",{url:$("#link").value,start:Math.floor(seconds($("#offset").value)),permitted:true}).finally(()=>btn.textContent="Fetch clip")
+      const result=await api("import",{url:$("#link").value,start:Math.floor(seconds($("#offset").value))}).finally(()=>btn.textContent="Fetch clip")
       if(version===view)await open("youtube",result.id,result.label)
     })
   }

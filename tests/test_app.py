@@ -648,7 +648,7 @@ class Troop(unittest.TestCase):
         self.assertFalse(clip.exists())
 
     def test_youtube_cache(self):
-        data = {"url": "https://youtu.be/abcdefghijk?other=xyz", "start": 15, "permitted": True}
+        data = {"url": "https://youtu.be/abcdefghijk?other=xyz", "start": 15}
         for bad in ("file:///x", "https://youtube.com.example.org/watch?v=abcdefghijk",
                     "https://youtube.com@localhost/watch?v=abcdefghijk", "https://youtu.be/../../"):
             self.assertEqual(self.owner.post("/api/import", json={**data,"url": bad}).status_code, 400)
@@ -665,6 +665,17 @@ class Troop(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][-1], "https://www.youtube.com/watch?v=abcdefghijk")
             self.assertIn("*15-35", calls[0])
+        turn = server.Turn(query="Find the costume change")
+        tools = gallery_tools.GalleryTools(turn, {"uid": "test"})
+        with self.assertRaises(server.HTTPException):
+            tools.invoke("choose_youtube", {"start": 8, "end": 11})
+        tools.youtube_excerpt = (first["id"], "Public clip", 7, 6)
+        tools.invoke("choose_youtube", {"start": 8, "end": 11})
+        pick = tools.result["matches"]["ready"][0]
+        self.assertEqual((pick["start"], pick["end"], pick["silent"]), (1, 4, True))
+        self.assertEqual(turn.media.source, first["id"])
+        with self.assertRaises(server.HTTPException):
+            tools.invoke("choose_youtube", {"start": 5, "end": 10})
         self.assertEqual(self.guest.get("/api/imports").json(), [])
         self.assertEqual(self.owner.get("/api/imports").json()[0]["id"], first["id"])
         edit = dict(source=first["id"], kind="youtube", start=0, end=1, title="Import",
