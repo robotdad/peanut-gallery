@@ -625,6 +625,8 @@ def make_plan(tool, edit):
         if not surface or surface.source_sha256 != plan.source.sha256:
             raise HTTPException(422, "That moving word belongs to another clip.")
         changes["surface_text"] = surface
+        # Preserve small letter strokes when the imported source exceeds the mobile preset.
+        changes["max_width"] = min(960,max(480,plan.source.width))
         # Keep source motion through the reveal rather than the ordinary low-fps GIF preset.
         import av
         with av.open(str(source["path"]), options={"protocol_whitelist":"file",
