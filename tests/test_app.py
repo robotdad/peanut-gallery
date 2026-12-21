@@ -358,7 +358,7 @@ class Troop(unittest.TestCase):
         with patch("vision.subprocess.run") as decoder:
             decoder.return_value.stdout=samples.tobytes()
             beats=vision.paced_words("fixture",10,14,"One more thing!")
-            self.assertEqual([b["text"] for b in beats],["One","One more","One more thing!"])
+            self.assertEqual([b["text"] for b in beats],["One","more","thing!"])
             self.assertEqual([b["start"] for b in beats],[.5,1.25,3])
             self.assertEqual(beats[-1]["end"],4)
             decoder.return_value.stdout=np.full(32000,.2,dtype=np.float32).tobytes()

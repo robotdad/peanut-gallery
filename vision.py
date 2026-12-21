@@ -72,8 +72,9 @@ def paced_words(path,start,end,quote):
         if len(groups)!=len(words) or max(b[0]-a[-1] for a,b in zip(groups,groups[1:]))<11:
             return []
         starts=[round(float(g[0])*.05,3) for g in groups]
-        return [dict(start=t,end=stop,text=" ".join(words[:i+1]))
-                for i,(t,stop) in enumerate(zip(starts,[*starts[1:],round(end-start,3)]))]
+        stops = [*starts[1:], round(end-start, 3)]
+        return [dict(start=t, end=stop, text=word)
+                for word, t, stop in zip(words, starts, stops)]
     except (ImportError,OSError,ValueError,subprocess.SubprocessError):
         return []
 
