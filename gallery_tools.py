@@ -167,7 +167,8 @@ class GalleryTools:
                     start,end=choice.get("start",start),choice.get("end",end)
                     if not bounds or not bounds[0]<=start<end<=bounds[1] or not .3<=end-start<=12:
                         raise HTTPException(422,"Choose a cut inside the inspected footage.")
-                    budget=max(0,min(100,int((end-start-.4)*13)))
+                start,end=vision.loop_bounds(video.path,start,end)
+                budget=max(0,min(100,int((end-start-.4)*13)))
                 line=hit[2]
                 caption,reason=choice["caption"].strip(),choice["reason"].strip()
                 silent=choice.get("silent",False)
@@ -253,8 +254,8 @@ class GalleryTools:
             tool=reels.library(self.user["uid"],media.kind)
             details=tool.source_details(media.source,fingerprint_source=False)["source"]
             subtitle_end=pick["end"]
+            pick["start"],pick["end"]=vision.loop_bounds(details["path"],pick["start"],subtitle_end)
             if not pick["captions"]:
-                pick["end"]=vision.delivery_end(details["path"],pick["start"],subtitle_end)
                 pick["lines"]=vision.paced_words(details["path"],pick["start"],pick["end"],pick["quote"])
             timed=pick.get("lines",[])
             self.data.media=media
@@ -289,6 +290,15 @@ class GalleryTools:
                                 bool(change.remove_shot),edge=change.shot_edge,adjacent=change.search_adjacent)
                 change.start_shift=window.start+a-current.start
                 change.end_shift=window.end+b-current.end
+            elif (change.caption and self.data.media and not change.start_shift and not change.end_shift
+                  and not self.data.cut.surface_plan):
+                media=self.data.media
+                tool=reels.library(self.user["uid"],media.kind)
+                source=tool.source_details(media.source,fingerprint_source=False)["source"]
+                current=self.data.cut
+                start,end=vision.loop_bounds(source["path"],current.start,current.end)
+                change.start_shift=start-current.start
+                change.end_shift=end-current.end
             cut=versions.apply(self.data,change)
             self.data.cut=cut
             if "matches" in self.result:

@@ -420,9 +420,13 @@ class Troop(unittest.TestCase):
         full[32:]=25
         with patch("vision.subprocess.run") as decode:
             decode.return_value.stdout=np.concatenate((preroll,full)).tobytes()
-            self.assertAlmostEqual(vision.delivery_end("fixture",2,4),3.64)
+            self.assertAlmostEqual(vision.loop_bounds("fixture",2,4)[1],3.64)
+            preroll[:]=200
+            full[:6]=200
+            decode.return_value.stdout=np.concatenate((preroll,full)).tobytes()
+            self.assertEqual(vision.loop_bounds("fixture",2,4),(2.45,3.64))
             decode.return_value.stdout=preroll.tobytes()
-            self.assertEqual(vision.delivery_end("fixture",2,4),4)
+            self.assertEqual(vision.loop_bounds("fixture",2,4)[1],4)
 
     def test_deployment_logo(self):
         folder = self.root / "branding"

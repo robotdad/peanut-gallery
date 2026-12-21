@@ -5,9 +5,24 @@ const rounds = [
     description: "Two men in a car. The caption reads “No Christians, either.”"
   },
   {
+    clip: "fork", level: "Medium", film: "Dirty Rotten Scoundrels",
+    choices: ["Trading Places", "Dirty Rotten Scoundrels", "The Jerk"],
+    description: "A warning about a cork, then a man in an eyepatch fiddles with his fork."
+  },
+  {
+    clip: "overhead", level: "Medium", film: "Being John Malkovich",
+    choices: ["Brazil", "Office Space", "Being John Malkovich"],
+    description: "Two men duck beneath a low ceiling. One explains the low overhead."
+  },
+  {
     clip: "doorstep", level: "Hard", film: "Schizopolis",
     choices: ["Slacker", "The Daytrippers", "Schizopolis"],
     description: "A man in orange calls at the door. “Nose army. Um, nose army.”"
+  },
+  {
+    clip: "kaiji", level: "Bonus", film: "Kaiji 2", remix: true,
+    choices: ["Animal World", "Kaiji 2", "Battle Royale"],
+    description: "A man reacts in front of flashing machines. Our caption reads IT saw the dependency tree."
   }
 ];
 const byId = id => document.getElementById(id);
@@ -21,6 +36,7 @@ function showRound() {
   answered = false;
   byId("round").textContent = `Round ${round + 1} of ${rounds.length}`;
   byId("difficulty").textContent = clue.level;
+  byId("caption-kind").textContent = clue.remix ? "Our caption. Guess from the footage." : "Original dialogue";
   video.poster = "assets/" + clue.clip + ".jpg";
   video.src = "assets/" + clue.clip + ".mp4";
   video.setAttribute("aria-label", clue.description);

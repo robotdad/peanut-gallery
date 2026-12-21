@@ -171,8 +171,8 @@ def group_exchange(path,cue_start,cue_end,quiet=True):
     return None
 
 
-def delivery_end(path,start,end):
-    """For a quoted line, avoid carrying the caption onto a short trailing cutaway."""
+def loop_bounds(path,start,end):
+    """Remove short shot fragments that flash when an automatically chosen cut loops."""
     try:
         import numpy as np
         origin=max(0,start-.4)
@@ -181,13 +181,17 @@ def delivery_end(path,start,end):
             "-vf",f"fps={FPS},scale=128:72","-pix_fmt","rgb24","-f","rawvideo","-"],
             capture_output=True,timeout=15,check=True).stdout
         frames=np.frombuffer(raw,np.uint8).reshape(-1,72,128,3)
-        for a,_ in reversed(shots(np,frames)):
-            boundary=origin+a/FPS
-            if a and boundary-start>=1.05 and .12<=end-boundary<=1.05:
-                return round(boundary-.06,3)
-    except (ImportError,OSError,ValueError,subprocess.SubprocessError):
+        boundaries = [origin + a/FPS for a,_ in shots(np,frames) if a]
+        # The opening tolerance covers the small lead-in added to subtitle hits.
+        opening = next((b for b in boundaries if 0.02 < b-start <= .50), None)
+        closing = next((b for b in reversed(boundaries) if .02 < end-b <= 1.05), None)
+        first = round(opening+.05, 3) if opening is not None else start
+        last = round(closing-.06, 3) if closing is not None else end
+        if last-first >= 1.0:
+            return first,last
+    except (ImportError,OSError,ValueError,IndexError,subprocess.SubprocessError):
         pass
-    return end
+    return start,end
 
 
 def audition(path, start, end, descriptions):
