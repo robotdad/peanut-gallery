@@ -25,6 +25,7 @@ class GalleryTools:
         self.data,self.user=data,user
         self.hits=[]
         self.reactions=[]
+        self.inspected={}
         self.result={}
         self.calls=[]
 
@@ -83,6 +84,16 @@ class GalleryTools:
                                     quote=hit[2],nearby=context,seconds=round(end-start,2),
                                     max_caption_characters=budget))
             return {"matches":options}
+        if name == "inspect_cut":
+            media,cut=self.data.media,self.data.cut
+            if not media or not cut:
+                raise HTTPException(422,"Choose a clip first.")
+            descriptions=args["descriptions"]
+            if not 1<=len(descriptions)<=4 or not all(isinstance(d,str) and 0<len(d)<=100 for d in descriptions):
+                raise HTTPException(422,"Describe up to four visible subjects or actions.")
+            source=reels.library(self.user["uid"],media.kind).source_details(media.source,fingerprint_source=False)["source"]
+            return dict(current_start=cut.start,current_end=cut.end,
+                **vision.audition(source["path"],max(0,cut.start-1.5),min(source["duration"],cut.end+1.5),descriptions))
         if name == "inspect_reactions":
             hits=args["hits"]
             descriptions=args["descriptions"]
@@ -94,7 +105,10 @@ class GalleryTools:
                     raise HTTPException(422,"Inspect a hit from this search.")
                 video,hit=self.reactions[i-1]
                 start,end,_=reaction_cut(hit)
-                pictures.append(dict(hit=i,**vision.audition(video.path,start,end,descriptions)))
+                picture=vision.audition(video.path,max(0,start-1),end+1,descriptions)
+                if picture.get("shots"):
+                    self.inspected[i]=(picture["shots"][0]["start"],picture["shots"][-1]["end"])
+                pictures.append(dict(hit=i,proposed_start=start,proposed_end=end,**picture))
             return {"visual_comparisons":pictures}
         if name == "offer_scenes":
             choices=args["choices"]
@@ -107,13 +121,19 @@ class GalleryTools:
                     raise HTTPException(422, "Choose from this turn's reaction searches.")
                 video,hit=self.reactions[index-1]
                 start,end,budget=reaction_cut(hit)
+                if "start" in choice or "end" in choice:
+                    bounds=self.inspected.get(index)
+                    start,end=choice.get("start",start),choice.get("end",end)
+                    if not bounds or not bounds[0]<=start<end<=bounds[1] or not .3<=end-start<=12:
+                        raise HTTPException(422,"Choose a cut inside the inspected footage.")
+                    budget=max(0,min(100,int((end-start-.4)*13)))
                 line=hit[2]
                 caption,reason=choice["caption"].strip(),choice["reason"].strip()
                 silent=choice.get("silent",False)
                 if silent and caption:
                     raise HTTPException(422, "Choose a silent reaction or a caption.")
                 text="" if silent else caption or line
-                if len(text) > budget:
+                if len(text)>100 or (text!=line and len(text)>budget):
                     raise HTTPException(422, f"Hit {index} allows {budget} characters. Shorten the caption or find a different moment.")
                 if video.path in used or not 0 < len(reason) <= 220:
                     raise HTTPException(422, "Use different sources, a short caption and a brief reason.")

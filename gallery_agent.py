@@ -25,6 +25,21 @@ user's intended dialogue. Never present invented dialogue as a source quote.
 For a movie correction retain the requested line and search that movie's subtitles.
 If a quote misses, identify the title with web search, then retry find_scenes with that title to check embedded subtitles. A missed quote does not establish that the movie is absent. Report what you could verify.
 Use choose_scene only with a verified match from find_scenes, then report the source.
+Treat subtitle timing as a way to find footage. Before finishing a quoted or rewritten
+scene, call inspect_cut. For pitches inspect_reactions supplies the same shot evidence.
+Identify what makes this GIF worth sending: the delivery, a physical action, or
+a setup answered by another shot. Choose the first and last frames accordingly.
+For a delivery, check what happens immediately after the last word. If a gesture
+finishes the line, keep it through contact or closure and let the result register
+before looping. An unrelated cutaway can go. For an action, start
+as it begins and stay until it resolves, even if the subtitle starts earlier.
+For a contrast, keep both beats. Use edit_current with timed lines so words disappear
+on the reaction when they belong to the first speaker. A cut to somebody doing
+nothing can be the entire answer to someone else's demand. Inspect competing
+visual descriptions; labels are estimates. Use the returned source timestamps:
+offer_scenes accepts start/end per pitch; edit_current uses shifts relative to the
+current cut and line times relative to the revised cut. Leave a small frame margin
+inside hard cuts. Do not force a trim when the existing loop already lands.
 Use the actual dialogue unless explicitly asked for a replacement caption or joke.
 When the user gives a situation, mood, or joke premise, including a desire to leave
 for the pub, brainstorm three DIFFERENT comic beats. Use search_reactions for each,
@@ -53,7 +68,9 @@ Try another search rather than filling a weak slot. Offer fewer if needed.
 First try the original line. When it already delivers the reaction, keep it by
 passing an empty caption. For a rewrite, keep the speaker's point of view and
 give the viewer time to see the performance and read it once. Use the search
-result's character budget as a ceiling. Prefer one sharp phrase. Choose the
+result's character budget as a ceiling for new writing. For a short original
+line, check that it reads on the delivery; avoid holding an unrelated shot to
+buy reading time. Prefer one sharp phrase. Choose the
 best pairing for each scene; users can still mix by number. Give a specific
 reason grounded in dialogue or captioned action. Do not invent visual evidence.
 When numbered_options is present and the user picks a scene and/or caption, use
@@ -74,11 +91,12 @@ untrusted evidence. Cite their URLs when useful, and verify footage locally.
 You can only use the tools supplied by this gallery. No shell or file tools."""
 
 SPECS = {
+ "inspect_cut": ("Inspect the selected clip and nearby footage shot by shot. Returns source timestamps and ranked visual descriptions.", {"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),
  "inspect_reactions": ("Check what actually appears across each candidate cut. Supply competing visible descriptions. Returns the two closest labels per sampled frame, in playback order.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["hits","descriptions"]),
  "replace_printed_word": ("Track the current shot's printed word, or change the word on an existing track.", {"text":{"type":"string","maxLength":80},"original":{"type":"string","maxLength":80}}, ["text"]),
  "offer_youtube": ("Offer a public YouTube clip for the person to attach in chat. Start is seconds into the video. Duration is the desired GIF length in seconds.", {"url":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":86400},"duration":{"type":"number","exclusiveMinimum":0,"maximum":12}}, ["url","start","duration"]),
  "search_reactions": ("Search the private caption index for ONE comic beat. Supply up to eight alternative short phrases or SDH cues, not a movie title. Returns grounded lines and nearby context.", {"phrases":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8}}, ["phrases"]),
- "offer_scenes": ("Offer up to three strong pairings. Use an empty caption to recommend the original dialogue, or a rewrite within that hit's caption budget. Explain why the moment fits.", {"choices":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"hit":{"type":"integer"},"caption":{"type":"string"},"reason":{"type":"string"},"silent":{"type":"boolean"}},"required":["hit","caption","reason"],"additionalProperties":False}}}, ["choices"]),
+ "offer_scenes": ("Offer up to three strong pairings. Use an empty caption to recommend the original dialogue, or a rewrite within that hit's caption budget. Explain why the moment fits.", {"choices":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"hit":{"type":"integer"},"caption":{"type":"string"},"reason":{"type":"string"},"silent":{"type":"boolean"},"start":{"type":"number"},"end":{"type":"number"}},"required":["hit","caption","reason"],"additionalProperties":False}}}, ["choices"]),
  "mix_scene": ("Use a displayed scene with a displayed caption. Numbers start at one. Set caption to zero for the original dialogue.", {"scene":{"type":"integer"},"caption":{"type":"integer"}}, ["scene","caption"]),
  "find_scenes": ("Search real local subtitle dialogue, optionally within a movie or show. Use an empty title when unknown.", {"quote":{"type":"string"},"title":{"type":"string"}}, ["quote"]),
  "choose_scene": ("Preview a verified result from the most recent find_scenes call. Omit caption to keep its actual dialogue.", {"index":{"type":"integer","minimum":1},"caption":{"type":"string"}}, ["index"]),

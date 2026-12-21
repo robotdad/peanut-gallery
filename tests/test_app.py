@@ -309,6 +309,15 @@ class Troop(unittest.TestCase):
         silent=tools.invoke("offer_scenes",{"choices":[dict(hit=first["hit"],reason="Hold the reaction.",caption="",silent=True)]})
         self.assertEqual(silent["numbered_options"][0]["suggested_caption"],"")
         self.assertEqual(tools.result["matches"]["ready"][0]["captions"],[""])
+        shots=[{"start":.1,"end":1.2,"frames_in_order":[["someone speaking"]]},
+               {"start":1.2,"end":2.7,"frames_in_order":[["an empty street"]]}]
+        with patch("vision.audition",return_value={"available":True,"shots":shots}):
+            tools.invoke("inspect_reactions",{"hits":[first["hit"]],"descriptions":["someone speaking"]})
+        choice=dict(hit=first["hit"],reason="End on the speaker.",start=.1,end=1.2,caption="Nope.")
+        tools.invoke("offer_scenes",{"choices":[choice]})
+        self.assertEqual(tools.result["matches"]["ready"][0]["end"],1.2)
+        with self.assertRaisesRegex(server.HTTPException,"inspected footage"):
+            tools.invoke("offer_scenes",{"choices":[dict(choice,end=3.2)]})
 
     def test_adjacent_shot_replaces_a_captioned_cut(self):
         uid={"uid":"probe"}
@@ -348,6 +357,27 @@ class Troop(unittest.TestCase):
         self.assertEqual(tools.result["cut"]["lines"][0],dict(start=0,end=.5,text="Coffee?"))
         with self.assertRaises(ValueError):
             tools.invoke("edit_current",{"change":{"shared":True}})
+
+    def test_caption_can_end_before_the_reaction_on_a_new_gif(self):
+        data=server.Turn(query="a demand followed by a silent stare")
+        tools=gallery_tools.GalleryTools(data,{"uid":"probe"})
+        tools.invoke("find_scenes",{"quote":"coffee please"})
+        tools.invoke("choose_scene",{"index":1})
+        line=dict(start=0,end=.8,text="Coffee!")
+        tools.invoke("edit_current",{"change":{"lines":[line]}})
+        pick=tools.result["matches"]["ready"][0]
+        self.assertEqual(pick["lines"],[line])
+        self.assertEqual(pick["captions"],[])
+        self.assertGreater(pick["end"]-pick["start"],line["end"])
+
+    def test_closing_gesture_stays_with_the_speaker_until_the_cutaway(self):
+        import numpy as np
+        frames=np.full((30,32,32,3),140,dtype=np.uint8)
+        # A shutter crosses the opening over six frames; the next shot is a hard cut.
+        for i in range(12,22):
+            frames[i,:,:min(32,(i-11)*6)]=95
+        frames[22:]=25
+        self.assertEqual(vision.shots(np,frames),[(0,22),(22,30)])
 
     def test_deployment_logo(self):
         folder = self.root / "branding"

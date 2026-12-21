@@ -55,7 +55,7 @@ def shots(np, frames):
 
 
 def audition(path, start, end, descriptions):
-    """Compare opening, middle and closing frames to competing visual descriptions locally."""
+    """Return local shot boundaries and visual comparisons within each shot."""
     with lock:
         try:
             np, tokenizer, text, vision = models()
@@ -65,15 +65,16 @@ def audition(path, start, end, descriptions):
             "a person reacting in close-up","a map, chart or page of writing",
             "an empty room or an exterior establishing shot"]))
         try:
-            step=(end-start)/3
             raw=subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
                 "-ss",str(start),"-i",str(path),"-t",str(end-start),"-an","-sn",
-                "-vf",f"fps={1/step:.6f},scale=224:224","-frames:v","3",
+                "-vf",f"fps={FPS},scale=224:224",
                 "-pix_fmt","rgb24","-f","rawvideo","-"],capture_output=True,timeout=30,check=True).stdout
             frames=np.frombuffer(raw,np.uint8).reshape(-1,224,224,3)
             if not len(frames):
                 return {"available":False}
-            pixels=frames.astype(np.float32)/255
+            ranges=shots(np,frames)
+            samples=[a+int((b-a-1)*fraction) for a,b in ranges for fraction in (.2,.5,.8)]
+            pixels=frames[samples].astype(np.float32)/255
             pixels-=[.48145466,.4578275,.40821073]
             pixels/=[.26862954,.26130258,.27577711]
             vectors=vision.run(None,{"pixel_values":pixels.transpose(0,3,1,2)})[0]
@@ -84,7 +85,10 @@ def audition(path, start, end, descriptions):
                 vector=text.run(None,{"input_ids":np.array([ids],dtype=np.int64)})[0][0]
                 texts.append(vector/np.linalg.norm(vector))
             scores=(vectors/np.linalg.norm(vectors,axis=1,keepdims=True))@np.array(texts).T
-            return {"available":True,"frames_in_order":[[labels[j] for j in row.argsort()[-1:-3:-1]] for row in scores]}
+            ranked=[[labels[j] for j in row.argsort()[-1:-3:-1]] for row in scores]
+            return {"available":True,"shots":[dict(start=round(start+a/FPS,3),
+                end=round(min(end,start+b/FPS),3),frames_in_order=ranked[3*i:3*i+3])
+                for i,(a,b) in enumerate(ranges)]}
         except (OSError,ValueError,subprocess.SubprocessError):
             return {"available":False}
 
