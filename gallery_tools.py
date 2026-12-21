@@ -16,6 +16,7 @@ class GalleryTools:
     def __init__(self,data,user):
         self.data,self.user=data,user
         self.hits=[]
+        self.reactions=[]
         self.result={}
         self.calls=[]
 
@@ -60,6 +61,46 @@ class GalleryTools:
             return {"previous": previous, "replacement": text,
                     "tracked_from": plan.surface_text.samples[0].time,
                     "tracked_through": plan.surface_text.samples[-1].time}
+        if name == "search_reactions":
+            phrases = args["phrases"]
+            if not isinstance(phrases,list) or not 1 <= len(phrases) <= 8:
+                raise HTTPException(422, "Use one to eight short search phrases.")
+            options = []
+            for video, hit, context in scenes.reaction_hits(phrases):
+                candidate = (video,hit)
+                if candidate not in self.reactions:
+                    self.reactions.append(candidate)
+                options.append(dict(hit=self.reactions.index(candidate)+1,title=video.label,
+                                    quote=hit[2],nearby=context))
+            return {"matches":options}
+        if name == "offer_scenes":
+            choices=args["choices"]
+            if not isinstance(choices,list) or not 1 <= len(choices) <= 3:
+                raise HTTPException(422, "Offer up to three scenes.")
+            ready, used = [], set()
+            for choice in choices:
+                index=choice["hit"]
+                if type(index) is not int or not 1 <= index <= len(self.reactions):
+                    raise HTTPException(422, "Choose from this turn's reaction searches.")
+                video,(a,b,line)=self.reactions[index-1]
+                caption,reason=choice["caption"].strip(),choice["reason"].strip()
+                if video.path in used or not 0 < len(caption) <= 100 or not 0 < len(reason) <= 220:
+                    raise HTTPException(422, "Use different sources, a short caption and a brief reason.")
+                used.add(video.path)
+                ready.append(dict(kind=video.kind, source=scenes.source_id(self.user["uid"],video),
+                    label=video.label,title=video.label,quote=line,scene=reason,captions=[caption],
+                    start=round(max(0,a-.35),3),end=round(min(b+.55,max(0,a-.35)+12),3)))
+            self.result={"matches":dict(ready=ready,leads=[],missing=[],creative=True)}
+            return {"numbered_options":[dict(number=i+1,title=p["label"],actual_line=p["quote"],
+                    suggested_caption=p["captions"][0]) for i,p in enumerate(ready)]}
+        if name == "mix_scene":
+            scene,caption=args["scene"],args["caption"]
+            count=len(self.data.options)
+            if type(scene) is not int or type(caption) is not int or not (1<=scene<=count and 0<=caption<=count):
+                raise HTTPException(422, "Choose a scene and caption from the displayed options.")
+            self.result={"mix":{"scene":scene,"caption":caption}}
+            return {"scene":scene,"caption":caption,"title":self.data.options[scene-1].label,
+                    "text":self.data.options[caption-1].caption if caption else self.data.options[scene-1].quote}
         if name=="find_scenes":
             quote=str(args.get("quote","")).strip()[:200]
             title=str(args.get("title","")).strip()[:120]
@@ -68,6 +109,8 @@ class GalleryTools:
             index=scenes.library()
             videos=scenes.candidates(index,ideas.Pitch(title=title,scene="Search",captions=[""])) if title else index.videos
             found=scenes.dialogue(videos,[quote],set(),5)
+            if not found and not title:
+                found=[(video,hit) for video,hit,_ in scenes.reaction_hits([quote],limit=5)]
             if not found:
                 # Approximate subtitle retrieval handles imperfect remembered wording.
                 target=scenes.words(quote)

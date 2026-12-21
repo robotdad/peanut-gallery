@@ -41,7 +41,7 @@ function showPitches(list,data,choose){
   }
   if(data.notice)line("p",data.notice)
   if(data.ready.length){
-    line("p","Pick any line to try it, or tell me which scene you want.")
+    line("p",data.creative?"Try a pairing below, or ask for scene 2 with caption 3.":"Pick any line to try it, or tell me which scene you want.")
   }
   function card(pick){
     const el=document.createElement("article"), ready=pick.start!=null
@@ -55,12 +55,17 @@ function showPitches(list,data,choose){
       info.textContent=pick.ambiguous?"A few titles could fit. Choose one below.":"Still looking for this scene. You can use a video link."
       el.append(info)
     }
+    if(data.creative){
+      const reason=document.createElement("p")
+      reason.textContent=pick.scene
+      el.append(reason)
+    }
     const choices=[...pick.captions]
     if(ready||!choices.length)choices.push("")
     for(const caption of choices){
       const btn=document.createElement("button")
       btn.className="secondary pitchChoice"
-      btn.textContent=caption||(ready?"Use the original line":"Choose a clip")
+      btn.textContent=(caption&&data.creative?"Caption "+(data.ready.indexOf(pick)+1)+" · ":"")+ (caption||(ready?"Use the original line":"Choose a clip"))
       act(btn,()=>choose({...pick,caption}))
       el.append(btn)
     }

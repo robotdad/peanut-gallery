@@ -292,3 +292,167 @@ def evidence(index, messages):
             if len(found) >= 5:
                 return found
     return found
+
+# Disk-backed dialogue search keeps the full English collection out of worker RAM.
+def caption_source(video, siblings, singles, root, kind):
+    stem = video.stem.casefold()
+    candidates = [siblings.get(stem + suffix) for suffix in
+                  (".en.srt", ".eng.srt", ".srt", ".en.sdh.srt", ".en.hi.srt", ".eng.sdh.srt")]
+    if singles:
+        for folder in (video.parent, video.parent / "Subs", video.parent / "Subtitles"):
+            if folder.is_dir() and not folder.is_symlink() and folder.resolve().is_relative_to(root):
+                candidates.extend(folder / name for name in ("English.srt", "English.SDH.srt"))
+    supplement = reels.DATA / "captions" / kind
+    for candidate, allowed in [(p, root) for p in candidates if p] + [
+            (supplement / video.relative_to(root).with_suffix(".srt"), supplement)]:
+        if candidate.is_file() and candidate.resolve().is_relative_to(allowed.resolve()):
+            return candidate
+    return None
+
+
+_caption_lock = threading.Lock()
+_caption_refresh = {}
+
+
+def caption_database():
+    import hashlib
+    roots = tuple(reels.media_root(k) for k in ("Movies", "TV"))
+    key = hashlib.sha256(str(roots).encode()).hexdigest()[:16]
+    return reels.DATA / ("dialogue-" + key + ".sqlite"), roots
+
+
+def refresh_dialogue():
+    import sqlite3
+    from contextlib import closing
+    db, roots = caption_database()
+    with _caption_lock:
+        if db.exists() and time.monotonic() - _caption_refresh.get(db, -1e9) < 1500:
+            return
+        db.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(db,timeout=30)) as con:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA synchronous=NORMAL")
+            con.executescript("""
+                CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY,kind TEXT,path TEXT UNIQUE,
+                    track TEXT,stamp TEXT,first_row INTEGER,last_row INTEGER);
+                CREATE VIRTUAL TABLE IF NOT EXISTS dialogue USING fts5(line,start UNINDEXED,end UNINDEXED,
+                    source UNINDEXED,tokenize='unicode61');
+            """)
+            seen = set()
+            complete = True
+            entries = 0
+            def unreadable(_):
+                nonlocal complete
+                complete = False
+            for kind, root in zip(("Movies","TV"), roots):
+                if root is None or not root.is_dir():
+                    complete = False
+                    continue
+                root = root.resolve()
+                for folder, dirs, names in os.walk(root,onerror=unreadable):
+                    folder = Path(folder)
+                    dirs[:] = [d for d in dirs if not d.startswith(".") and not (folder/d).is_symlink()
+                               and not (folder/d).is_junction()]
+                    entries += len(names) + len(dirs)
+                    if entries > 100000:
+                        complete = False
+                        break
+                    videos = [folder/n for n in names if Path(n).suffix.lower() in
+                              {".mkv",".mp4",".mov",".ts",".avi",".webm",".m4v"} and not n.startswith(".")]
+                    siblings = {n.casefold():folder/n for n in names if n.lower().endswith(".srt")}
+                    for path in videos:
+                        if path.is_symlink() or not path.resolve().is_relative_to(root):
+                            continue
+                        try:
+                            track = caption_source(path,siblings,len(videos)==1,root,kind)
+                            if track is None:
+                                continue
+                            stat = track.stat()
+                            if stat.st_size > 4_000_000:
+                                continue
+                            stamp = f"{stat.st_mtime_ns}:{stat.st_size}:{path.stat().st_mtime_ns}"
+                            row = con.execute("SELECT id,track,stamp,first_row,last_row FROM sources WHERE path=?",
+                                              (str(path),)).fetchone()
+                            if row and (str(track),stamp)==row[1:3]:
+                                seen.add(row[0])
+                                continue
+                            lines = read_track(track,root if track.resolve().is_relative_to(root) else reels.DATA,stat.st_size)
+                            if lines is None:
+                                complete=False
+                                continue
+                            with con:
+                                if row:
+                                    con.execute("DELETE FROM dialogue WHERE rowid BETWEEN ? AND ?",row[3:])
+                                    sid = row[0]
+                                else:
+                                    sid = con.execute("INSERT INTO sources(kind,path) VALUES (?,?)",
+                                                      (kind,str(path))).lastrowid
+                                first = con.execute("SELECT coalesce(max(rowid),0)+1 FROM dialogue").fetchone()[0]
+                                con.executemany("INSERT INTO dialogue(rowid,line,start,end,source) VALUES (?,?,?,?,?)",
+                                    ((first+n,line,a,b,sid) for n,(a,b,line,_) in enumerate(lines)))
+                                con.execute("UPDATE sources SET track=?,stamp=?,first_row=?,last_row=? WHERE id=?",
+                                            (str(track),stamp,first,first+len(lines)-1,sid))
+                                seen.add(sid)
+                        except OSError:
+                            complete=False
+            if complete:
+                with con:
+                    for sid,first,last in con.execute("SELECT id,first_row,last_row FROM sources").fetchall():
+                        if sid not in seen:
+                            con.execute("DELETE FROM dialogue WHERE rowid BETWEEN ? AND ?",(first,last))
+                            con.execute("DELETE FROM sources WHERE id=?",(sid,))
+            con.execute("PRAGMA user_version=1")
+            _caption_refresh[db] = time.monotonic()
+
+
+def reaction_hits(phrases, limit=6):
+    import sqlite3
+    from contextlib import closing
+    db,_ = caption_database()
+    ready = False
+    if db.is_file():
+        with closing(sqlite3.connect(db,timeout=30)) as con:
+            ready = con.execute("PRAGMA user_version").fetchone()[0] == 1
+    if not ready:
+        refresh_dialogue()
+    # Agent supplies alternative bits of dialogue or captioned action for one comic premise.
+    terms = [" ".join(re.findall(r"[^\W_]+",p.casefold())) for p in phrases if isinstance(p,str) and 0 < len(p) <= 80]
+    terms = list(dict.fromkeys(t for t in terms if t))[:8]
+    if not terms:
+        return []
+    matches = {}
+    with closing(sqlite3.connect(db,timeout=30)) as con:
+        con.execute("BEGIN")
+        for term in terms:
+            query = '"' + term + '"'
+            significant = [w for w in term.split() if len(w)>2 and w not in
+                           {"the","and","for","are","you","that","this","with","have","was"}]
+            if len(significant)>1:
+                query += " OR NEAR(" + " ".join('"'+w+'"' for w in significant) + ", 5)"
+            rows = con.execute("""SELECT rowid,line,start,end,source,rank FROM dialogue
+                WHERE dialogue MATCH ? ORDER BY rank LIMIT 24""", (query,))
+            for rowid,line,a,b,sid,rank in rows:
+                score = (-rank, -abs(len(line)-36))
+                if sid not in matches or score > matches[sid][0]:
+                    matches[sid]=(score,rowid,line,a,b)
+        out = []
+        for sid,(_,rowid,line,a,b) in sorted(matches.items(),key=lambda pair:pair[1][0],reverse=True):
+            kind,path,track,stamp = con.execute("SELECT kind,path,track,stamp FROM sources WHERE id=?",(sid,)).fetchone()
+            path,track = Path(path),Path(track)
+            try:
+                root = reels.media_root(kind).resolve()
+                if not path.resolve().is_relative_to(root) or not track.resolve().is_relative_to(
+                        root) and not track.resolve().is_relative_to((reels.DATA/"captions"/kind).resolve()):
+                    continue
+                st=track.stat()
+                if stamp!=f"{st.st_mtime_ns}:{st.st_size}:{path.stat().st_mtime_ns}":
+                    continue
+            except OSError:
+                continue
+            context=[r[0] for r in con.execute("SELECT line FROM dialogue WHERE rowid BETWEEN ? AND ? AND source=? AND end>=? AND start<=? ORDER BY rowid",
+                      (rowid-1,rowid+1,sid,a-4,b+4))]
+            video=Video(kind,path,path.relative_to(root).parts[0])
+            out.append((video,(a,b,line),context))
+            if len(out)>=limit:
+                break
+    return out

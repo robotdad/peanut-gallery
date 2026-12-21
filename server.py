@@ -136,6 +136,7 @@ async def lifespan(app):
         while True:
             with suppress(OSError, HTTPException):
                 await asyncio.to_thread(scenes.library, 1500)
+                await asyncio.to_thread(scenes.refresh_dialogue)
             await asyncio.sleep(1500)
     tasks = [asyncio.create_task(sweeper())]
     if WARM_LIBRARY:
@@ -584,6 +585,7 @@ class Selection(Model):
 class Turn(Model):
     query: str = Field(min_length=1, max_length=600)
     history: list[Annotated[str, Field(max_length=620)]] = Field(default_factory=list, max_length=10)
+    options: list[versions.NumberedOption] = Field(default_factory=list,max_length=3)
     scenes: list[Annotated[str, Field(max_length=260)]] = Field(default_factory=list, max_length=5)
     unresolved: str = Field(default="", max_length=180)
     provider: Literal["codex", "openai-chatgpt", "gemini"] | None = None

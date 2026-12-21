@@ -198,6 +198,10 @@ function gifChat(root,draft,run=false){
     draft.results=data
     draft.choice=draft.unresolved=null
     options(data)
+    if(data.creative){
+      if(answer)say(answer)
+      return
+    }
     if(data.ready.length){
       const first=data.ready[0]
       await choose({...first,caption:first.captions[0]||""},answer)
@@ -228,6 +232,7 @@ function gifChat(root,draft,run=false){
       say(query,true)
       status(take?"Working on your cut…":"Thinking up a scene…")
       const body={query,provider,history,scenes,unresolved:draft.unresolved?.label?.slice(0,180)||""}
+      if(draft.results?.creative)body.options=ready.map(p=>({label:p.label.slice(0,300),quote:p.quote,caption:p.captions[0]}))
       if(take){
         const {kind,source,duration,flattened}=take.source
         Object.assign(body,{cut:take.cut,media:{kind,source},duration,flattened})
@@ -236,6 +241,11 @@ function gifChat(root,draft,run=false){
       if(!alive())return
       if(result.separate&&original){draft.separate=true;resetSave()}
       if(result.undo){back();if(result.reply)say(result.reply);return}
+      if(result.mix){
+        const {scene,caption}=result.mix
+        const pick=ready[scene-1]
+        return choose({...pick,caption:caption?ready[caption-1].captions[0]:""},result.reply)
+      }
       if(result.reply&&!result.cut&&!result.matches)say(result.reply)
       if(result.youtube){
         const offer=result.youtube

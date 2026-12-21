@@ -284,6 +284,25 @@ class Troop(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool.invoke("choose_scene",{"index":1})
 
+    def test_creative_options_keep_verified_lines_and_mix_without_search(self):
+        folder=self.clip.parent
+        self.clip.with_suffix(".srt").rename(self.clip.with_suffix(".en.srt"))
+        other=folder/"Another Reel.mp4"
+        shutil.copyfile(self.clip,other)
+        other.with_suffix(".eng.srt").write_text("1\n00:00:00,200 --> 00:00:01,200\nPermission denied.\n")
+        tools=gallery_tools.GalleryTools(server.Turn(query="a workplace joke"),{"uid":"probe"})
+        first=tools.invoke("search_reactions",{"phrases":["coffee"]})["matches"][0]
+        second=tools.invoke("search_reactions",{"phrases":["permission denied"]})["matches"][0]
+        self.assertIn("Coffee, please",first["nearby"])
+        cards=tools.invoke("offer_scenes",{"choices":[
+            dict(hit=first["hit"],reason="A request.",caption="Just one more package."),
+            dict(hit=second["hit"],reason="A refusal.",caption="My ticket has a ticket.")]})["numbered_options"]
+        self.assertEqual([c["actual_line"] for c in cards],["Coffee, please","Permission denied."])
+        options=[dict(label=c["title"],quote=c["actual_line"],caption=c["suggested_caption"]) for c in cards]
+        follow=gallery_tools.GalleryTools(server.Turn(query="first scene, second caption",options=options),{"uid":"probe"})
+        self.assertEqual(follow.invoke("mix_scene",{"scene":1,"caption":2})["text"],options[1]["caption"])
+        self.assertEqual(follow.result["mix"],{"scene":1,"caption":2})
+
     def test_agent_chat_preserves_reply_and_access_boundary(self):
         with patch("server.idea_provider",return_value="codex"), patch("gallery_tools.local") as run:
             async def respond(context,tools):

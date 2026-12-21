@@ -6,6 +6,8 @@ Make reaction GIFs with Outtake. Search titles and punchlines, click a movie nam
 
 [MIT license](LICENSE) · [Host on a NAS](deploy/house_apps/README.md) · [Outtake](https://github.com/robotdad/amplifier-smart-tool-outtake)
 
+For an open-ended joke, chat can offer three scenes and original captions. Ask for “scene two with caption three” to combine them. The private dialogue index in the gallery data directory uses adjacent English-tagged SRTs, unambiguous movie-folder English subtitles, and supplemental captions. Search results include the surrounding dialogue. Embedded-only tracks can be searched for a known title; bitmap subtitles require explicit OCR.
+
 For a moving card or sign, ask chat to change the printed word. On a short shot with dark text on plain light stock, Outtake reads and follows the lettering locally. A saved version reopens with its track, so “make that word rutabaga instead” keeps the dialogue and cut. If the source is a YouTube link, chat offers the clip for approval before importing it.
 
 ## Windows workstation
@@ -140,7 +142,7 @@ Big files may take time to fingerprint. Outtake rejects HDR and rotated video. O
 
 ## Local development
 
-The reference development environment uses Python 3.12, Outtake dedec3b with the smart and surface extras, FastAPI 0.162.5, Uvicorn 0.54.0, FFmpeg/FFprobe and yt-dlp on PATH. For a separate environment install the sibling Outtake package with its smart and surface extras, FastAPI, Pillow, Uvicorn and httpx for tests. Runtime web assets have no CDN or JS build dependency.
+The reference development environment uses Python 3.12, Outtake 261ee78 with the smart and surface extras, FastAPI 0.162.5, Uvicorn 0.54.0, FFmpeg/FFprobe and yt-dlp on PATH. For a separate environment install the sibling Outtake package with its smart and surface extras, FastAPI, Pillow, Uvicorn and httpx for tests. Runtime web assets have no CDN or JS build dependency.
 
 Run from this checkout in PowerShell.
 

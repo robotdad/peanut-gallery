@@ -19,6 +19,12 @@ class Line(Fields):
     text: str = Field(min_length=1, max_length=120)
 
 
+class NumberedOption(Fields):
+    label: str = Field(max_length=300)
+    quote: str = Field(max_length=180)
+    caption: str = Field(max_length=100)
+
+
 class Cut(Fields):
     surface_plan: str | None = Field(None, pattern=r"^plan_[a-f0-9]{32}$")
     start: float = Field(ge=0)
@@ -50,7 +56,7 @@ class Change(Fields):
 
 def context(data):
     result = dict(instruction=data.query, earlier_messages=data.history,
-                  scenes=data.scenes, unresolved=data.unresolved)
+                  scenes=data.scenes, numbered_options=[dict(number=i+1,**p.model_dump()) for i,p in enumerate(data.options)], unresolved=data.unresolved)
     cut = data.cut
     if cut:
         result.update(attached_clip={"source": data.media.kind} if data.media else None,

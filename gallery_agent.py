@@ -24,9 +24,20 @@ For a movie correction retain the requested line and search that movie's subtitl
 If a quote misses, identify the title with web search, then retry find_scenes with that title to check embedded subtitles. A missed quote does not establish that the movie is absent. Report what you could verify.
 Use choose_scene only with a verified match from find_scenes, then report the source.
 Use the actual dialogue unless explicitly asked for a replacement caption or joke.
-For creative requests search for several relevant reactions and offer caption ideas
-in your reply. Use choose_scene to preview one. Source quote and suggested caption
-must be clearly distinguished. Never choose a random opening clip.
+When the user gives a situation, mood, or joke premise, including a desire to leave
+for the pub, brainstorm three DIFFERENT comic beats. Use search_reactions for each,
+with several short alternative phrases someone in a movie might actually say or
+a sound cue like sighs. Search the emotional analogue rather than expecting a
+movie character to say modern workplace jargon. Read the real surrounding lines.
+If results are weak, vary the angle. Choose three distinct sources backed by good
+evidence. Use offer_scenes with the stable hit IDs, one specific reason and one
+original short caption for each. Those three captions must also work independently
+on another offered scene. Do not invent physical action: a subtitle verifies words
+or explicitly captioned action only. Do not claim three options unless returned.
+When numbered_options is present and the user picks a scene and/or caption, use
+mix_scene with the displayed numbers, without searching again. Caption 0 keeps
+the original line. For an exact remembered quote continue to use find_scenes and
+choose_scene with its real dialogue. Do not convert quote requests to pitches.
 For words printed on a moving card, screen or sign use replace_printed_word.
 Omit original when unknown or revising the same surface. Ordinary dialogue is independent.
 When a request calls for YouTube, use offer_youtube with the supplied link or a real link
@@ -43,6 +54,9 @@ You can only use the tools supplied by this gallery. No shell or file tools."""
 SPECS = {
  "replace_printed_word": ("Track the current shot's printed word, or change the word on an existing track.", {"text":{"type":"string","maxLength":80},"original":{"type":"string","maxLength":80}}, ["text"]),
  "offer_youtube": ("Offer a public YouTube clip for the person to attach in chat. Start is seconds into the video. Duration is the desired GIF length in seconds.", {"url":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":86400},"duration":{"type":"number","exclusiveMinimum":0,"maximum":12}}, ["url","start","duration"]),
+ "search_reactions": ("Search the private caption index for ONE comic beat. Supply up to eight alternative short phrases or SDH cues, not a movie title. Returns grounded lines and nearby context.", {"phrases":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8}}, ["phrases"]),
+ "offer_scenes": ("Show up to three different grounded scenes together. Pair each with one mixable original caption and a brief explanation of why the actual dialogue fits.", {"choices":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"hit":{"type":"integer"},"caption":{"type":"string"},"reason":{"type":"string"}},"required":["hit","caption","reason"],"additionalProperties":False}}}, ["choices"]),
+ "mix_scene": ("Use a displayed scene with a displayed caption. Numbers start at one. Set caption to zero for the original dialogue.", {"scene":{"type":"integer"},"caption":{"type":"integer"}}, ["scene","caption"]),
  "find_scenes": ("Search real local subtitle dialogue, optionally within a movie or show. Use an empty title when unknown.", {"quote":{"type":"string"},"title":{"type":"string"}}, ["quote"]),
  "choose_scene": ("Preview a verified result from the most recent find_scenes call. Omit caption to keep its actual dialogue.", {"index":{"type":"integer","minimum":1},"caption":{"type":"string"}}, ["index"]),
  "edit_current": ("Edit the current GIF. For a shot trim use remove_shot or keep_shot and optional shot_edge start/end. For dialogue set caption or lines, an array of {start,end,text} in seconds relative to the cut. Shifts are seconds relative to current cut.", {"change":{"type":"object"}}, ["change"]),
