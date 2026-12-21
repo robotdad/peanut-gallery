@@ -181,6 +181,25 @@ def library(max_age=1800):
         return _cache
 
 
+def search_catalog():
+    """Use warm source metadata without waiting on a media-tree scan during a chat."""
+    db, roots = caption_database()
+    if _cache and _cache.roots == roots:
+        return _cache
+    if not db.is_file():
+        return library()
+    import sqlite3
+    from contextlib import closing
+    index = Index(roots, partial=True)
+    with closing(sqlite3.connect(db, timeout=3)) as con:
+        for kind, stored in con.execute("SELECT kind,path FROM sources"):
+            root = roots[0 if kind == "Movies" else 1]
+            path = Path(stored)
+            if root and path.is_relative_to(root):
+                index.videos.append(Video(kind, path, path.relative_to(root).parts[0]))
+    return index
+
+
 def candidates(index, pitch):
     """A folder match alone must not select an arbitrary episode or sequel."""
     name, episode = title(pitch.title), words(pitch.episode)
@@ -423,36 +442,39 @@ def reaction_hits(phrases, limit=6, *, within_title="", occurrences=False):
     matches = {}
     with closing(sqlite3.connect(db,timeout=30)) as con:
         con.execute("BEGIN")
-        scope=""
-        source_ids=[]
+        ranges=[None]
         if within_title:
             roots={kind:reels.media_root(kind) for kind in ("Movies","TV")}
             indexed=Index(tuple(roots.values()))
             by_path={}
-            for sid,kind,stored in con.execute("SELECT id,kind,path FROM sources"):
+            for kind,stored,first,last in con.execute("SELECT kind,path,first_row,last_row FROM sources"):
                 path=Path(stored)
                 root=roots.get(kind)
                 if root and path.is_relative_to(root):
                     indexed.videos.append(Video(kind,path,path.relative_to(root).parts[0]))
-                    by_path[path]=sid
+                    by_path[path]=(first,last)
             pitch=Pitch(title=within_title,scene="Search",captions=[""])
-            source_ids=[by_path[v.path] for v in candidates(indexed,pitch)]
-            if not source_ids:
+            ranges=[by_path[v.path] for v in candidates(indexed,pitch)]
+            if not ranges:
                 return []
-            scope=" AND source IN ("+",".join("?" for _ in source_ids)+")"
         for term in terms:
             query = '"' + term + '"'
             significant = [w for w in term.split() if len(w)>2 and w not in
                            {"the","and","for","are","you","that","this","with","have","was"}]
             if len(significant)>1:
                 query += " OR NEAR(" + " ".join('"'+w+'"' for w in significant) + ", 5)"
-            rows = con.execute("SELECT rowid,line,start,end,source,rank FROM dialogue "
-                "WHERE dialogue MATCH ?"+scope+" ORDER BY rank LIMIT 24", (query,*source_ids))
-            for rowid,line,a,b,sid,rank in rows:
-                score = (-rank, -abs(len(line)-36))
-                key = (sid, rowid if occurrences else 0)
-                if key not in matches or score > matches[key][0]:
-                    matches[key]=(score,rowid,line,a,b)
+            # FTS5 can restrict its scan to a file's contiguous rowids.
+            # Filtering an UNINDEXED source after ranking scans the whole corpus.
+            for bounds in ranges:
+                scope = " AND rowid BETWEEN ? AND ?" if bounds else ""
+                rows = con.execute("SELECT rowid,line,start,end,source,rank FROM dialogue "
+                                   "WHERE dialogue MATCH ?"+scope+" ORDER BY rank LIMIT 24",
+                                   (query, *(bounds or ())))
+                for rowid,line,a,b,sid,rank in rows:
+                    score = (-rank, -abs(len(line)-36))
+                    key = (sid, rowid if occurrences else 0)
+                    if key not in matches or score > matches[key][0]:
+                        matches[key]=(score,rowid,line,a,b)
         out = []
         for (sid,_),(_,rowid,line,a,b) in sorted(matches.items(),key=lambda pair:pair[1][0],reverse=True):
             kind,path,track,stamp = con.execute("SELECT kind,path,track,stamp FROM sources WHERE id=?",(sid,)).fetchone()

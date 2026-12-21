@@ -416,3 +416,9 @@ nav button[data-tab][aria-pressed=true]{border-color:var(--accent);color:var(--a
  .viewOptions summary{padding-inline:5px}
  .meta .title{font-size:19px}
 }
+
+.draftBar{display:flex;align-items:center;gap:8px;margin:0 0 8px;flex:none}
+#studio .draftBar select{flex:1;min-width:0;width:auto;margin:0;height:44px;text-overflow:ellipsis;background:var(--surface);color:inherit;border-color:var(--border)}
+.draftBar button,#resumeDrafts{min-height:44px;white-space:nowrap}
+#closeDraft{width:44px;font-size:24px;color:var(--quiet)}
+#resumeDrafts{margin-bottom:10px}

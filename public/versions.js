@@ -6,8 +6,17 @@ function makeVersion(original,draft={original}){
 }
 
 function gifChat(root,draft,run=false){
-  const original=draft.original, current=view
-  const alive=()=>view===current&&root.isConnected
+  const $=selector=>root.querySelector(selector)
+  const original=draft.original
+  draft.id??=uuid()
+  drafts.get(draft.id)?.dispose?.()
+  let previewURL=null
+  const entry={draft,root,phase:"Draft",dispose:()=>{if(previewURL)URL.revokeObjectURL(previewURL)}}
+  drafts.set(draft.id,entry)
+  selectedDraft=draft.id
+  document.querySelector(".draftBar").hidden=false
+  updateDraftList()
+  const alive=()=>drafts.get(draft.id)===entry
   const provider=state.ideas
   const service={codex:"ChatGPT via Amplifier Agent","openai-chatgpt":"ChatGPT",gemini:"Gemini"}[provider]
   const log=draft.log??=[], takes=draft.takes??=[]
@@ -71,7 +80,7 @@ function gifChat(root,draft,run=false){
   })
   function controls(){
     for(const el of root.querySelectorAll("input,button,textarea"))el.disabled=busy
-    for(const el of $$(".tabs button"))el.disabled=busy
+
     $("#keepTake").hidden=busy||!latest()?.blob||!!input.value.trim()
     $("#manual").hidden=!latest()
     undo.hidden=takes.length<2
@@ -82,6 +91,8 @@ function gifChat(root,draft,run=false){
   async function work(fn,retry){
     if(busy)return
     busy=true
+    entry.phase="Cooking"
+    updateDraftList()
     controls()
     const wait=setTimeout(()=>{
       if(alive()&&progress.textContent==="Rendering the loop…")
@@ -95,6 +106,7 @@ function gifChat(root,draft,run=false){
         failure.className="chatStatus"
         failure.setAttribute("role","alert")
         failure.textContent=e.message
+        entry.phase="Needs attention"
         reply.append(failure)
         if(retry)button(reply,"Try again",retry)
       }
@@ -102,10 +114,13 @@ function gifChat(root,draft,run=false){
       clearTimeout(wait)
       busy=false
       if(alive()){
+        if(entry.phase==="Cooking")entry.phase=latest()?.blob?"Ready":"Your turn"
+        updateDraftList()
+        storeDrafts()
         status("")
         controls()
         bottom()
-        if(matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true})
+        if(root.isConnected&&matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true})
       }
     }
   }
@@ -173,6 +188,7 @@ function gifChat(root,draft,run=false){
   }
   async function choose(pick,answer=""){
     draft.choice=pick
+    if(!pick?.source&&!root.isConnected)return
     if(!pick?.source)return maker(pick?.ambiguous?"Library":"YouTube",draft)
     status("Opening the footage…")
     const {kind,source:id,label,caption=""}=pick
@@ -244,7 +260,9 @@ function gifChat(root,draft,run=false){
       const history=prior.slice(-10).map(m=>(m.mine?"User: ":"Editor: ")+m.text.slice(0,600))
       const ready=draft.results?.ready||[]
       const scenes=ready.map((p,i)=>[i+1,p.label,p.quote,...p.captions].join(" · ").slice(0,260))
+      draft.typed=""
       if(!retrying)say(query,true)
+      updateDraftList();storeDrafts()
       status(take?"Working on your cut…":"Thinking up a scene…")
       const body={query,provider,history,scenes,unresolved:draft.unresolved?.label?.slice(0,180)||""}
       if(draft.results?.creative)body.options=ready.map(p=>({label:p.label.slice(0,300),quote:p.quote,caption:p.captions[0]}))
@@ -286,7 +304,7 @@ function gifChat(root,draft,run=false){
     },()=>submit(query,true))
   }
   act(send,()=>submit(input.value.trim()))
-  input.oninput=()=>{resetSave();controls();bottom()}
+  input.oninput=()=>{draft.typed=input.value;storeDrafts();resetSave();controls();bottom()}
   input.onkeydown=e=>{
     if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}
   }
@@ -294,6 +312,7 @@ function gifChat(root,draft,run=false){
   const resetSave=bindSaving(original,draft,options=>work(async()=>{
     status("Saving your GIF…")
     await saveGif({...payload(latest()),...options})
+    forgetDraft(draft.id)
   }))
   act($("#manual"),()=>{
     const {cut,source,blob,title}=latest()
@@ -310,9 +329,25 @@ function gifChat(root,draft,run=false){
   if(!original)act($("#attachClip"),()=>maker("YouTube",draft))
   if(!original)act($("#findTitle"),()=>maker("Library",draft))
   if(!original&&!log.length)input.value=draft.query||""
+  if(draft.typed)input.value=draft.typed
   if(draft.results)options(draft.results)
   display()
   controls()
+  if(draft.recover){
+    const take=draft.recover
+    return work(async()=>{
+      if(original&&!takes.length)takes.push({...take,blob:null})
+      await render(take)
+      delete draft.recover
+    })
+  }
+  if(draft.interrupted){
+    delete draft.interrupted
+    const note=document.createElement("p")
+    note.textContent="The page closed before this request finished."
+    reply.append(note)
+    button(reply,"Try again",()=>submit(draft.last,true))
+  }
   if(original&&!latest())return work(async()=>{
     status("Opening the original…")
     input.disabled=!service
@@ -329,6 +364,6 @@ function gifChat(root,draft,run=false){
     return work(()=>choose(pick))
   }
   if(run&&service)send.click()
-  else if(matchMedia("(pointer:fine)").matches)input.focus()
+  else if(root.isConnected&&matchMedia("(pointer:fine)").matches)input.focus()
   bottom()
 }

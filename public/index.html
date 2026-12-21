@@ -39,6 +39,7 @@
       </div></details>
     </div>
   </div>
+  <button class="secondary" id="resumeDrafts" hidden>Your drafts</button>
   <aside id="shelf" hidden><div><strong id="shelfTitle"></strong><p id="shelfText"></p></div><button id="review" class="secondary"></button></aside>
   <section id="grid" aria-label="GIFs"></section>
   <footer>Unsolicited commentary, on repeat.</footer>
@@ -49,6 +50,11 @@
     <h1 id="studioTitle"></h1>
     <button id="expand" aria-pressed="false">Expand</button>
   </div>
+  <nav class="draftBar" aria-label="GIF drafts" hidden>
+    <select id="draftList" aria-label="Your drafts"></select>
+    <button id="newDraft" class="secondary">+ New GIF</button>
+    <button id="closeDraft" aria-label="Discard this draft" title="Discard this draft">×</button>
+  </nav>
 </main>
 <dialog id="modal" aria-labelledby="heading">
   <button class="close icon" aria-label="Close" data-icon="close"></button>

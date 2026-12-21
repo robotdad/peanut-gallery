@@ -383,7 +383,7 @@ def gallery(req: Request):
                     item["mine_only"] = json.loads(version["settings"]).get("mine_only", False)
     config = reels.provider(user) if user else None
     return dict(workstation=WORKSTATION, hosted=HOSTED, file_copy=WORKSTATION and file_clipboard.available(),
-                first=first, name=user and user["name"], owner=bool(user and user["owner"]),
+                first=first, draft_owner=user and user["uid"], name=user and user["name"], owner=bool(user and user["owner"]),
                 ideas=idea_provider(user) if user else None,
                 provider=config and config[0], items=items)
 

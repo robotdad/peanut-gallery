@@ -77,6 +77,74 @@ function setExpanded(expanded){
   expand.setAttribute("aria-pressed",String(expanded))
 }
 expand.onclick=()=>setExpanded(!studio.classList.contains("expanded"))
+// Each conversation owns its DOM and its in-flight request, even while another is visible.
+const drafts=new Map()
+let selectedDraft=null, draftOwner=null
+function storeDrafts(){
+  if(!draftOwner)return
+  const saved=[...drafts.values()].map(({draft,phase})=>({
+    draft:{...draft,takes:[],kept:null}, phase,
+    preview:draft.takes?.at(-1)?.blob?{...draft.takes.at(-1),blob:undefined}:null
+  }))
+  try{sessionStorage.setItem("pg-drafts:"+draftOwner,JSON.stringify(saved))}catch{}
+}
+function restoreDrafts(owner){
+  if(owner===draftOwner)return
+  for(const entry of drafts.values())entry.dispose?.()
+  drafts.clear()
+  selectedDraft=null
+  draftOwner=owner
+  if(owner){
+    try{
+      for(const {draft,phase,preview} of JSON.parse(sessionStorage.getItem("pg-drafts:"+owner)||"[]")){
+        if(!draft.id)continue
+        if(preview)draft.recover=preview
+        if(phase==="Cooking"&&draft.last)draft.interrupted=true
+        drafts.set(draft.id,{draft,phase:draft.interrupted?"Interrupted":phase})
+      }
+    }catch{}
+  }
+  updateDraftList()
+}
+function updateDraftList(){
+  const select=$("#draftList")
+  select.replaceChildren()
+  for(const [id,{draft,phase}] of drafts){
+    const name=draft.log?.find(m=>m.mine)?.text||draft.original?.title||draft.typed||"New GIF"
+    select.add(new Option(phase+" · "+name,id,false,id===selectedDraft))
+  }
+  $("#resumeDrafts").hidden=!drafts.size
+  $("#resumeDrafts").textContent="Your drafts ("+drafts.size+")"
+}
+function openDraft(id){
+  const entry=drafts.get(id)
+  if(!entry)return
+  if(!entry.root){
+    if(entry.draft.original)return makeVersion(entry.draft.original,entry.draft)
+    return maker("Idea",entry.draft)
+  }
+  show(entry.draft.original?"Edit GIF":"Make a GIF","","conversation")
+  inside.append(entry.root)
+  selectedDraft=id
+  $(".draftBar").hidden=false
+  updateDraftList()
+}
+$("#newDraft").onclick=()=>maker("Idea",{query:""})
+$("#draftList").onchange=e=>openDraft(e.target.value)
+$("#resumeDrafts").onclick=()=>openDraft(selectedDraft||drafts.keys().next().value)
+function forgetDraft(id){
+  drafts.get(id)?.dispose?.()
+  drafts.delete(id)
+  if(selectedDraft===id)selectedDraft=null
+  updateDraftList()
+  storeDrafts()
+}
+$("#closeDraft").onclick=()=>{
+  if(!confirm("Discard this unsaved draft?"))return
+  forgetDraft(selectedDraft)
+  if(drafts.size)openDraft(drafts.keys().next().value)
+  else closeStudio()
+}
 function leaveStudio(){
   if(studio.hidden)return
   clean()
@@ -98,6 +166,7 @@ window.addEventListener("popstate",()=>{
   else if(studio.hidden)maker()
 })
 function show(title, content, type=""){
+  $(".draftBar").hidden=true
   clean()
   $("#notice").hidden=true
   $("#error").hidden=true
@@ -135,6 +204,7 @@ async function refresh(){
   // Returning from Messages should not reload every animation.
   if(JSON.stringify(latest)===JSON.stringify(state))return
   state=latest
+  restoreDrafts(state.draft_owner)
   const account=$("#account")
   $("#make").disabled=false
   account.hidden=state.workstation
@@ -463,7 +533,7 @@ function account(join=state.first){
       const code=$("#code")
       code.value=(await api("invite",{})).code;code.hidden=false;code.select()
     })
-    act($("#logout"),async()=>{await api("logout",{});location.replace("/")})
+    act($("#logout"),async()=>{await api("logout",{});sessionStorage.removeItem("pg-drafts:"+draftOwner);location.replace("/")})
     return
   }
   show(state.first?"Local preview":join?"Create test profile":"Welcome back",'<form class="stack" id="login"><p>'+
@@ -884,7 +954,8 @@ window.addEventListener("pageshow",async()=>{
     await refresh()
     if(location.hash==="#make"&&state.name&&studio.hidden){
       if(!history.state?.studio)history.replaceState(null,"",location.pathname+location.search)
-      maker()
+      if(drafts.size)openDraft(drafts.keys().next().value)
+      else maker()
     }
   }catch(e){message(e.message)}
 })

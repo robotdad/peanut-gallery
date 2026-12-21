@@ -231,19 +231,25 @@ class GalleryTools:
             title=str(args.get("title","")).strip()[:120]
             if not quote:
                 raise ValueError("Provide remembered dialogue")
-            index=scenes.library()
-            videos=scenes.candidates(index,ideas.Pitch(title=title,scene="Search",captions=[""])) if title else index.videos
+            # The durable index is already warm on the NAS. A hit must not wait
+            # for a full directory scan or for OCR of unrelated episodes.
             nearby = {}
             found = []
-            if title:
-                for video, hit, context in scenes.reaction_hits([quote], limit=8, within_title=title, occurrences=True):
-                    found.append((video, hit))
-                    nearby[(video.path,hit[0])] = context
-            if not found:
-                found=scenes.dialogue(videos,[quote],set(),5)
-            if not found:
-                found=[(video,hit) for video,hit,_ in scenes.reaction_hits([quote],limit=5,within_title=title)]
-            if not found:
+            for video, hit, context in scenes.reaction_hits([quote], limit=8 if title else 5,
+                                                           within_title=title, occurrences=bool(title)):
+                found.append((video, hit))
+                nearby[(video.path, hit[0])] = context
+            index = None
+            if found:
+                videos = [v for v, _ in found]
+            elif title:
+                index = scenes.search_catalog()
+                videos = scenes.candidates(index, ideas.Pitch(title=title,scene="Search",captions=[""]))
+            else:
+                videos = []
+            if not found and videos:
+                found = scenes.dialogue(videos,[quote],set(),5)
+            if not found and 0 < len(videos) <= 3:
                 # Approximate subtitle retrieval handles imperfect remembered wording.
                 target=scenes.words(quote)
                 scored=[]
@@ -259,8 +265,8 @@ class GalleryTools:
                     if len(found)==5:break
             # Check embedded subtitles only after narrowing the search to a title.
             pending_images = []
-            if title and not found:
-                for video in videos[:3]:
+            if title and not found and len(videos) <= 3:
+                for video in videos:
                     tool = reels.library(self.user["uid"], video.kind)
                     sid = scenes.source_id(self.user["uid"], video)
                     tracks = tool.source_details(sid, fingerprint_source=False)["caption_tracks"]
@@ -291,7 +297,7 @@ class GalleryTools:
                     "selection_guidance":"For an echo or correction compare the occurrences and neighboring dialogue against the current take. Choose the distinct delivery before describing a replacement.",
                     "matching_titles":[v.label for v in videos[:8]] if title else [],
                     "english_image_tracks_without_indexed_text":pending_images,
-                    "partial":index.partial, "indexed":sum(bool(v.lines) for v in videos)}
+                    "partial":index.partial if index else True, "matching_sources":len(videos)}
         if name=="choose_scene":
             index=int(args["index"])-1
             if index<0 or index>=len(self.hits):
