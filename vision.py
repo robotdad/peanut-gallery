@@ -97,7 +97,7 @@ def edge_shot(ranges, scores, edge):
     return ranges[i]
 
 
-def locate(path, cut, description, remove, *, edge=None):
+def locate(path, cut, description, remove, *, edge=None, adjacent=None):
     """Return relative shifts, keeping one contiguous reaction and its audio-free timing."""
     with lock:
         try:
@@ -136,7 +136,21 @@ def locate(path, cut, description, remove, *, edge=None):
         pixels /= [.26862954, .26130258, .27577711]
         vectors = vision.run(None, {"pixel_values": pixels.transpose(0,3,1,2)})[0]
         scores = ((vectors @ target)/np.linalg.norm(vectors, axis=1)).reshape(-1,2).mean(axis=1)
-        if edge and not continuous:
+        if adjacent:
+            # The window overlaps the old edit by at most a quarter second.
+            # Select the first readable shot on the requested side; a later
+            # establishing shot can score higher for the same subject word.
+            order=range(len(ranges)) if adjacent=="after" else reversed(range(len(ranges)))
+            i=next((i for i in order if (ranges[i][1]-ranges[i][0])/FPS>=.75),None)
+            if continuous:
+                if float(np.mean(scores))<.18:
+                    raise HTTPException(422,"The neighboring footage does not match that description.")
+                a,b=0,len(frames)
+            elif i is None or scores[i]<.18:
+                raise HTTPException(422,"The neighboring shot does not clearly match that description.")
+            else:
+                a,b=ranges[i]
+        elif edge and not continuous:
             a,b = edge_shot(ranges, scores, edge)
         else:
             peak = int(scores.argmax())
@@ -159,7 +173,7 @@ def locate(path, cut, description, remove, *, edge=None):
         if not continuous and not remove and end-start>.45:
             # The sampled boundary can land a source frame into the next shot.
             if a: start+=1/FPS
-            if b<len(frames): end-=1/FPS
+            if b<len(frames): end-=min(.2,(end-start)*.15)
         if remove:
             start,end = (0, start) if start >= duration-end else (end, duration)
         elif end-start < .65:

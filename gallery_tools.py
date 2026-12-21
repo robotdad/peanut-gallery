@@ -220,7 +220,7 @@ class GalleryTools:
                     window.start=max(0,current.start-5)
                     window.end=min(current.end,current.start+.25)
                 a,b=vision.locate(source["path"],window,change.keep_shot or change.remove_shot,
-                                bool(change.remove_shot),edge=change.shot_edge)
+                                bool(change.remove_shot),edge=change.shot_edge,adjacent=change.search_adjacent)
                 change.start_shift=window.start+a-current.start
                 change.end_shift=window.end+b-current.end
             cut=versions.apply(self.data,change)
