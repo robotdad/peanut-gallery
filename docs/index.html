@@ -17,14 +17,28 @@
       <p class="lede">Make reaction GIFs from your own movies and shows. Tell Peanut Gallery the line you remember, or the joke you want to land.</p>
       <div class="actions"><a class="button" href="https://github.com/robotdad/peanut-gallery#readme">Set up your gallery <span aria-hidden="true">→</span></a><a href="https://github.com/robotdad/peanut-gallery/releases">Releases</a></div>
     </div>
-    <figure><div class="frame"><img id="scene" width="480" height="360" src="assets/wait-what.png" alt="An orange tabby caught in the act, captioned Wait, what?"></div>
-      <figcaption><strong>Sticker reel</strong><a id="download" href="assets/wait-what.gif" download>Save GIF ↓</a></figcaption>
-      <div id="controls" hidden><div class="choices" aria-label="Choose a sticker" role="group">
-        <button data-key="wait-what" aria-pressed="true">Wait, what?</button>
-        <button data-key="five-more-minutes" aria-pressed="false">Five more minutes</button>
-        <button data-key="im-out" aria-pressed="false">I’m out</button>
-      </div><button id="playback" type="button">Play</button></div>
+    <figure class="cut"><figcaption><strong>The request</strong></figcaption>
+      <blockquote>“I declare bankruptcy! I want the original GIF.”</blockquote>
+      <video controls loop playsinline preload="none" poster="assets/first-cut.jpg" aria-label="First cut of Michael Scott’s declaration"><source src="assets/first-cut.mp4" type="video/mp4"></video>
+      <div class="under"><span>The Office · “Money”</span><a href="assets/first-cut.gif" download>Save first GIF ↓</a></div>
     </figure>
+  </section>
+  <section class="refinement" aria-labelledby="edit">
+    <div><h2 id="edit">Let the last word land.</h2>
+      <p>The first cut found Michael’s speech and held the pause. When he finally yelled “bankruptcy!” the caption repeated the whole sentence.</p>
+      <h3>The feedback</h3>
+      <blockquote>“We do not need to repeat the words we have already seen.”</blockquote>
+    </div>
+    <figure class="cut"><figcaption><strong>The refined GIF</strong></figcaption>
+      <video controls loop playsinline preload="none" poster="assets/refined-cut.jpg" aria-label="Refined cut with each caption replacing the previous one"><source src="assets/refined-cut.mp4" type="video/mp4"></video>
+      <div class="under"><span>“I” → “declare” → “bankruptcy!”</span><a href="assets/refined-cut.gif" download>Save refined GIF ↓</a></div>
+    </figure>
+  </section>
+  <section class="how" aria-labelledby="screens"><h2 id="screens">Inside Peanut Gallery</h2>
+    <div class="screenshots">
+      <figure><a href="assets/chat-preview.png"><img src="assets/chat-preview.png" loading="lazy" alt="Desktop chat with a preview of Michael Scott’s declaration and a box to ask for changes."></a><figcaption>Preview the cut in chat.</figcaption></figure>
+      <figure><a href="assets/send-on-phone.png"><img src="assets/send-on-phone.png" loading="lazy" alt="The Send GIF screen on a phone, with options for sharing or saving the finished clip."></a><figcaption>Send the finished GIF from your phone.</figcaption></figure>
+    </div>
   </section>
   <section class="how"><h2>From a half-remembered line to the group chat.</h2>
     <div class="steps">
@@ -35,6 +49,6 @@
   </section>
 </main>
 <footer><span>Peanut Gallery</span><a href="https://github.com/robotdad/peanut-gallery/blob/main/LICENSE">MIT license</a></footer>
-<script src="reel.js"></script>
+
 </body>
 </html>
