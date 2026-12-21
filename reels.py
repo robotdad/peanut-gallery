@@ -437,10 +437,12 @@ def gif_source(uid, path):
     if path.stat().st_size > 256 * 1024**2:
         raise HTTPException(422, "This GIF is too large to edit without its source.")
     with path.open("rb") as stream:
-        key = hashlib.file_digest(stream, "sha256").hexdigest()[:32]
+        digest = hashlib.file_digest(stream, "sha256")
+        digest.update(b":native")
+        key = digest.hexdigest()[:32]
     tool = library(uid, "gif")
     root = DATA / "people" / uid / "recuts"
-    clip = root / ("native-" + key) / "clip.mp4"
+    clip = root / key / "clip.mp4"
     if not clip.exists():
         with tempfile.TemporaryDirectory(dir=root) as folder:
             temp = Path(folder) / "clip.mp4"
