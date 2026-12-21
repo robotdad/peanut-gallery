@@ -32,3 +32,4 @@ h3 { font-size:1.45rem; margin-bottom:6px }
 footer { border-top:1px solid var(--line); border-bottom:0 }
 @media(max-width:760px){ .hero,.steps { grid-template-columns:1fr; gap:30px } h1{font-size:clamp(3.3rem,10vw,4.8rem)} .hero{padding:32px 0 40px} .choices{gap:5px} #controls:not([hidden]){flex-wrap:wrap} }
 @media(prefers-color-scheme:dark){ :root{color-scheme:dark;--paper:#261a17;--ink:#ffe8c8;--tomato:#ff9e81;--line:#805f50} figure{background:#382622;box-shadow:5px 6px 0 #120d0b} .button,.button:hover{color:#271611} }
+@media(max-width:400px){ h1{font-size:clamp(2.5rem,12vw,3rem)} .hero{grid-template-columns:minmax(0,1fr)} }
