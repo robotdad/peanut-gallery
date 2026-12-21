@@ -30,7 +30,10 @@ def models():
         return ort.InferenceSession(str(ROOT / f"{kind}_model_quantized.onnx"), opts,
                                     providers=["CPUExecutionProvider"])
     tokenizer = Tokenizer.from_file(str(ROOT / "tokenizer.json"))
-    tokenizer.enable_truncation(max_length=77)
+    if hasattr(tokenizer, "compile"):
+        tokenizer = tokenizer.compile()
+    else:
+        tokenizer.enable_truncation(max_length=77)
     return np, tokenizer, load("text"), load("vision")
 
 
@@ -77,6 +80,7 @@ def audition(path, start, end, descriptions):
             texts=[]
             for label in labels:
                 ids=tokenizer.encode("a film still of "+label).ids
+                ids=ids[:76]+ids[-1:] if len(ids)>77 else ids
                 vector=text.run(None,{"input_ids":np.array([ids],dtype=np.int64)})[0][0]
                 texts.append(vector/np.linalg.norm(vector))
             scores=(vectors/np.linalg.norm(vectors,axis=1,keepdims=True))@np.array(texts).T
@@ -122,6 +126,7 @@ def locate(path, cut, description, remove, *, edge=None):
         targets = []
         for suffix in ("", " in the foreground"):
             ids = tokenizer.encode("a film still of " + description + suffix).ids
+            ids = ids[:76]+ids[-1:] if len(ids)>77 else ids
             targets.append(text.run(None, {"input_ids": np.array([ids], dtype=np.int64)})[0][0])
         target = np.mean(targets, axis=0)
         target /= np.linalg.norm(target)
