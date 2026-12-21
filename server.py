@@ -413,6 +413,24 @@ def media(key: str, req: Request, download: bool = False):
     return FileResponse(path, media_type="image/gif", filename=path.name if download else None)
 
 
+@app.get("/g/{key}/small")
+def smaller_download(key: str, user: User):
+    with transfer_file(key, user, "gif") as source, tempfile.TemporaryDirectory(dir=DATA) as folder:
+        output = Path(folder) / "smaller.gif"
+        graph = ("fps=12,scale='min(iw,480)':-1:flags=lanczos,split[a][b];"
+                 "[a]palettegen[p];[b][p]paletteuse")
+        try:
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                            "-ignore_loop", "1", "-i", str(source), "-filter_complex_threads", "1",
+                            "-filter_complex", graph, "-loop", "0", str(output)],
+                           check=True, timeout=120, stderr=subprocess.DEVNULL)
+        except (subprocess.SubprocessError, OSError):
+            raise HTTPException(503, "Couldn't make a smaller copy. The original is available.") from None
+        smaller = min((source, output), key=lambda path: path.stat().st_size)
+        return Response(smaller.read_bytes(), media_type="image/gif",
+                        headers={"Content-Disposition": 'attachment; filename="smaller.gif"'})
+
+
 @contextmanager
 def transfer_file(key, user, fmt):
     # Resolve access under the same lock as deletion. Don't queue a delayed clipboard write.

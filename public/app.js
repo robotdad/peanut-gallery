@@ -586,6 +586,7 @@ function focusGif(i,hint="",ready){
     (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     '<details class="moreActions" '+(i.hidden||hint===sendHelp||hint===copyHelp?"open":"")+'><summary>More options</summary><div class="manage">'+alternatives+
     '<button class="secondary saveVideo">'+icon("download")+'Download video</button>'+
+    '<a class="btn secondary" href="/g/'+i.id+'/small" download>'+icon("download")+'Download smaller GIF</a>'+
     (i.mine&&!state.workstation&&!i.hidden?'<button id="visibility" class="secondary">'+icon(i.shared?"lock":"family")+(i.shared?"Make private":"Add to family gallery")+'</button>':"")+
     (canRestore?'<button id="hide">'+hideLabel(i,scope)+'</button>':"")+
     (canDelete?'<button id="delete" class="delete">Delete</button>':"")+'</div>'+

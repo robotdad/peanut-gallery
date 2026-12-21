@@ -17,7 +17,9 @@ from fractions import Fraction
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
+import av
 from outtake import Outtake, OuttakeError, Settings
+from outtake.media import FORMATS
 from PIL import Image, ImageDraw, ImageFont
 
 HOME = Path(__file__).resolve().parent
@@ -98,7 +100,7 @@ def library(uid, kind, output=None):
         raise HTTPException(400, "Choose a source.")
     return Outtake(Settings(source_roots=(str(root),), output_root=str(output or base / "exports"),
                             state_root=str(base / "state" / kind),
-                            limits={"timeout_seconds": 600, "max_output_bytes": 32 * 1024**2}))
+                            limits={"timeout_seconds": 600}))
 
 
 def examples(folder):
@@ -343,7 +345,7 @@ def clip_transcript(uid,sid,cut=None,upload=None):
 def fetch(uid, link, start):
     """Reuse a private 20s excerpt. Never use arbitrary URLs, filenames, cookies or config."""
     key = youtube_id(link)
-    token = hashlib.sha256(f"{key}:{start}".encode()).hexdigest()[:32]
+    token = hashlib.sha256(f"native:{key}:{start}".encode()).hexdigest()[:32]
     imports = DATA / "people" / uid / "imports"
     folder = imports / token
     folder.mkdir(parents=True, exist_ok=True)
@@ -362,7 +364,7 @@ def fetch(uid, link, start):
                                 "--match-filter", "!is_live & !was_live",
                                 "--socket-timeout", "10", "--retries", "1",
                                 "--max-filesize", "500M", "-f",
-                                "bv[height<=480][vcodec^=avc][protocol=https]/b[height<=480][ext=mp4][protocol=https]/bv[height<=480][protocol^=m3u8]",
+                                "bv[vcodec^=avc][protocol=https]/b[ext=mp4][protocol=https]/bv[protocol^=m3u8]",
                                 "--download-sections", f"*{start}-{start + 20}",
                                 "--force-keyframes-at-cuts", "-o", "part.mp4", url],
                                cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -373,7 +375,7 @@ def fetch(uid, link, start):
                                 "-preset", "veryfast", "-crf", "21", "clip.mp4"],
                                cwd=tmp, check=True, timeout=60, stderr=subprocess.DEVNULL)
                 result = Path(tmp) / "clip.mp4"
-                if not 0 < result.stat().st_size <= 32 * 1024**2:
+                if not 0 < result.stat().st_size <= 256 * 1024**2:
                     raise ValueError()
                 (folder / "source.json").write_text(json.dumps(
                     {"video": key, "start": start, "imported": time.time()}), encoding="utf-8")
@@ -409,7 +411,7 @@ def joined_source(uid, path, beats):
     """Cache caption-free footage so later edits can still change every line."""
     root = DATA / "people" / uid / "recuts"
     tool = library(uid, "gif")
-    key = hashlib.sha256(json.dumps([str(path),path.stat().st_mtime_ns,beats]).encode()).hexdigest()[:32]
+    key = hashlib.sha256(json.dumps(["native",str(path),path.stat().st_mtime_ns,beats]).encode()).hexdigest()[:32]
     clip = root / key / "clip.mp4"
     if not clip.exists():
         expire()
@@ -418,7 +420,7 @@ def joined_source(uid, path, beats):
             filters = []
             for i,(start,frames) in enumerate(beats):
                 args.extend(["-protocol_whitelist","file","-ss",str(start),"-t",str(frames/20+.15),"-i",str(path)])
-                filters.append(f"[{i}:v]fps=20,trim=end_frame={frames},setpts=PTS-STARTPTS,scale=640:-2,setsar=1[v{i}]")
+                filters.append(f"[{i}:v]fps=20,trim=end_frame={frames},setpts=PTS-STARTPTS,pad=ceil(iw/2)*2:ceil(ih/2)*2[v{i}]")
             inputs = "".join(f"[v{i}]" for i in range(len(beats)))
             filters.append(f"{inputs}concat=n={len(beats)}:v=1:a=0[out]")
             temp = Path(tmp)/"clip.mp4"
@@ -432,20 +434,20 @@ def joined_source(uid, path, beats):
 
 def gif_source(uid, path):
     """Outtake accepts video. Give it only the visible GIF if the source is unavailable."""
-    if path.stat().st_size > 32 * 1024**2:
+    if path.stat().st_size > 256 * 1024**2:
         raise HTTPException(422, "This GIF is too large to edit without its source.")
     with path.open("rb") as stream:
         key = hashlib.file_digest(stream, "sha256").hexdigest()[:32]
     tool = library(uid, "gif")
     root = DATA / "people" / uid / "recuts"
-    clip = root / key / "clip.mp4"
+    clip = root / ("native-" + key) / "clip.mp4"
     if not clip.exists():
         with tempfile.TemporaryDirectory(dir=root) as folder:
             temp = Path(folder) / "clip.mp4"
             try:
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
                                 "-f", "gif", "-ignore_loop", "1", "-i", str(path), "-t", "12",
-                                "-an", "-vf", "fps=10,scale='min(480,iw)':-2,pad=ceil(iw/2)*2:ih",
+                                "-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                                 "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(temp)],
                                timeout=45, check=True, stderr=subprocess.DEVNULL)
             except (subprocess.SubprocessError, OSError):
@@ -564,9 +566,8 @@ def caption_overlay(source, text, position):
     except (ValueError, ZeroDivisionError):
         aspect = 1
     width = max(1, source["width"] * aspect)
-    height = source["height"] * min(1, 480 / width)
-    width = min(width, 480)
-    for size in range(int(min(40, max(12, height * .098))), 9, -1):
+    height = source["height"]
+    for size in range(int(min(256, max(12, height * .098), width / 12)), 9, -1):
         font = ImageFont.load_default(size=size)
         lines = []
         for paragraph in text.splitlines():
@@ -582,7 +583,7 @@ def caption_overlay(source, text, position):
         ratio = len(lines) * (size + 7) / height
         if ratio <= .52 and len(lines) <= 4 and all(font.getlength(v) <= width * .91 for v in lines):
             y = {"top": .05, "middle": (1 - ratio) / 2, "bottom": .96 - ratio}
-            return {"text": "\n".join(lines), "size": size, "outline_width": max(1, size//12),
+            return {"text": "\n".join(lines), "size": size, "outline_width": min(12, max(1, size//12)),
                     "y": y[position]}
     raise HTTPException(422, "That caption won't fit. Shorten it or break up long words.")
 
@@ -609,10 +610,10 @@ def make_plan(tool, edit):
         if not any(c["id"] == edit.candidate and c["source_id"] == edit.source
                    for c in finding["candidates"]):
             raise HTTPException(400, "Pick a proposal from this video.")
-        base = tool.select(edit.finding, edit.candidate, format="gif", profile="mobile")
+        base = tool.select(edit.finding, edit.candidate, format="gif", profile="editing")
         plan = tool.revise(base, values)
     else:
-        plan = tool.plan(source["path"], format="gif", profile="mobile", **values)
+        plan = tool.plan(source["path"], format="gif", profile="editing", **values)
     if edit.subtitles:
         plan = tool.import_captions(plan, track=edit.track)
         if plan.caption_status == "needs_selection":
@@ -625,13 +626,9 @@ def make_plan(tool, edit):
         if not surface or surface.source_sha256 != plan.source.sha256:
             raise HTTPException(422, "That moving word belongs to another clip.")
         changes["surface_text"] = surface
-        # Preserve small letter strokes when the imported source exceeds the mobile preset.
-        changes["max_width"] = min(960,max(480,plan.source.width))
-        # Keep source motion through the reveal rather than the ordinary low-fps GIF preset.
-        import av
-        with av.open(str(source["path"]), options={"protocol_whitelist":"file",
-                     "format_whitelist":"matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts"}) as video:
-            rate = video.streams.video[0].average_rate or Fraction(24)
+    with av.open(source["path"], options={"protocol_whitelist": "file", "format_whitelist": FORMATS}) as video:
+        rate = video.streams.video[0].average_rate
+    if rate:
         changes["fps"] = min(60, max(1, round(rate)))
     if edit.caption:
         changes["overlay"] = caption_overlay(shape, edit.caption, edit.position)
