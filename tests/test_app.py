@@ -296,6 +296,21 @@ class Troop(unittest.TestCase):
         with patch.object(embedded,"extract",side_effect=AssertionError("duplicate extraction")):
             embedded.sweep(video)
 
+    def test_joined_beats_keep_editable_lines_on_the_new_clock(self):
+        uid="probe"
+        source=reels.library(uid,"Movies").catalog(title="Tiny Reel")["sources"][0]["id"]
+        turn=server.Turn(query="skip the middle",duration=3,media={"kind":"Movies","source":source},
+                         cut={"start":0,"end":3})
+        tools=gallery_tools.GalleryTools(turn,{"uid":uid})
+        result=tools.invoke("join_beats",{"beats":[{"start":0,"end":.75,"caption":"Setup"},
+                                                   {"start":2,"end":2.5,"caption":"Payoff"}]})
+        self.assertEqual(result["caption_ranges"],[[0,.75],[.75,1.25]])
+        pick=tools.result["matches"]["ready"][0]
+        tool=reels.library(uid,pick["kind"])
+        self.assertAlmostEqual(tool.source_details(pick["source"])["source"]["duration"],1.25,places=2)
+        edit=server.Edit(**turn.cut.model_dump(),**turn.media.model_dump(),title="Joined",request_id="b"*32)
+        self.assertTrue(server.preview(edit,{"uid":uid}).body.startswith(b"GIF"))
+
     def test_agent_tools_use_real_dialogue_and_scoped_sources(self):
         data=server.Turn(query="coffee please",provider="codex")
         tool=gallery_tools.GalleryTools(data,{"uid":"probe","owner":False})

@@ -346,7 +346,7 @@ def joined_source(uid, path, beats):
             filters.append(f"{inputs}concat=n={len(beats)}:v=1:a=0[out]")
             temp = Path(tmp)/"clip.mp4"
             subprocess.run([*args,"-filter_complex_threads","1","-filter_complex",";".join(filters),
-                            "-map","[out]","-threads","2","-c:v","libx264","-crf","15","-pix_fmt","yuv420p",str(temp)],
+                            "-map","[out]","-r","20","-threads","2","-c:v","libx264","-crf","15","-pix_fmt","yuv420p",str(temp)],
                            timeout=60,check=True,stderr=subprocess.DEVNULL)
             clip.parent.mkdir(exist_ok=True)
             temp.replace(clip)
