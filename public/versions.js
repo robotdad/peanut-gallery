@@ -298,7 +298,7 @@ function gifChat(root,draft,run=false){
     start=start??0
     end=Math.min(end??3,Math.floor(info.duration*1000)/1000)
     const title=(caption||pick.quote||label).slice(0,70)
-    const cut={start,end,surface_plan:pick.surface_plan||null,caption:pick.silent||pick.lines?.length?"":caption||quote.slice(0,100)||"",position:pick.position||"bottom",lines:pick.lines||[],subtitles:false}
+    const cut={start,end,surface_plan:pick.surface_plan||null,caption:pick.silent||pick.lines?.length?"":caption||quote.slice(0,100)||"",position:pick.position||"bottom",placement:pick.placement,lines:pick.lines||[],subtitles:false}
     draft.unresolved=null
     await render({source,cut,title,label},answer)
   }
@@ -456,8 +456,8 @@ function gifChat(root,draft,run=false){
     const source=await api("remix/"+original.id,{})
     if(!alive())return
     if(!service)return edit(source.kind,source.source,original.title,source,original)
-    const {start,end,caption,position,lines,subtitles,surface_plan}=source
-    takes.push({cut:{start,end,caption,position,lines,subtitles,surface_plan},source,title:nextTitle(original.title),label:original.title})
+    const {start,end,caption,position,placement,lines,subtitles,surface_plan}=source
+    takes.push({cut:{start,end,caption,position,placement,lines,subtitles,surface_plan},source,title:nextTitle(original.title),label:original.title})
     display()
   },null,true)
   if(draft.pending){

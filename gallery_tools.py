@@ -129,11 +129,11 @@ class GalleryTools:
             if not quote or not any(c["start"]<end and c["end"]>start and
                     (" "+quote+" ") in (" "+words(c["text"])+" ") for c in transcript["cues"]):
                 raise HTTPException(422,"Use words from a subtitle cue overlapping the selected time.")
-            line=versions.Line(start=start,end=end,text=text)
+            line=versions.Line(start=start,end=end,text=text,placement=args.get("placement"))
             cut=versions.apply(self.data,versions.Change(lines=[line]))
             self.data.cut=cut
             if "matches" in self.result:
-                self.result["matches"]["ready"][0].update(lines=[line.model_dump()],captions=[],silent=False)
+                self.result["matches"]["ready"][0].update(lines=[cut.lines[0].model_dump()],captions=[],silent=False)
             else:
                 self.result={"cut":cut.model_dump()}
             return {"applied":line.model_dump(),"seconds":round(cut.end-cut.start,3)}
@@ -232,9 +232,16 @@ class GalleryTools:
                 start,end=cut.start-14,cut.start+.5
             elif args.get("window")=="after":
                 start,end=cut.end-.5,cut.end+14
+            focus = "focus_start" in args or "focus_end" in args
+            if focus:
+                a,b = args.get("focus_start"),args.get("focus_end")
+                if (type(a) not in (int,float) or type(b) not in (int,float) or
+                        not max(0,start)<=a<b<=min(source["duration"],end) or b-a>3.001):
+                    raise HTTPException(422,"Choose up to three seconds within this window using absolute source times.")
+                start,end=a,b
             return dict(current_start=cut.start,current_end=cut.end,
                 evidence_limit="Ranked visual descriptions estimate composition. They do not verify character identity, change the selected footage, or confirm browser playback.",
-                **vision.audition(source["path"],max(0,start),min(source["duration"],end),descriptions))
+                **vision.audition(source["path"],max(0,start),min(source["duration"],end),descriptions,focus=focus))
         if name=="join_beats":
             import server
             from pathlib import Path
@@ -256,7 +263,8 @@ class GalleryTools:
                 if frames<1 or total+frames>240:
                     raise HTTPException(422,"Keep the joined loop within twelve seconds.")
                 if beat.get("caption"):
-                    lines.append(versions.Line(start=total/20,end=(total+frames)/20,text=beat["caption"]))
+                    lines.append(versions.Line(start=total/20,end=(total+frames)/20,text=beat["caption"],
+                                               placement=beat.get("placement")))
                 timeline.append((start,frames))
                 total+=frames
                 previous=end
@@ -266,7 +274,7 @@ class GalleryTools:
                 sid=reels.joined_source(uid,Path(source["path"]),timeline)
             self.data.media=server.Selection(kind="gif",source=sid)
             self.data.duration=total/20
-            self.data.cut=versions.Cut(start=0,end=total/20,lines=lines,position=cut.position)
+            self.data.cut=versions.Cut(start=0,end=total/20,lines=lines,position=cut.position,placement=cut.placement)
             label=Path(source["path"]).stem[:100]
             pick=dict(kind="gif",source=sid,label=label,title=label,scene="Edited sequence",quote="",
                       captions=[],silent=not lines,**self.data.cut.model_dump(exclude={"caption"}))
@@ -514,7 +522,8 @@ class GalleryTools:
             self.data.cut=cut
             if "matches" in self.result:
                 pick=self.result["matches"]["ready"][0]
-                pick.update(start=cut.start,end=cut.end,position=cut.position,lines=[l.model_dump() for l in cut.lines])
+                pick.update(start=cut.start,end=cut.end,position=cut.position,
+                            placement=cut.placement.model_dump() if cut.placement else None,lines=[l.model_dump() for l in cut.lines])
                 pick["captions"]=[cut.caption] if cut.caption else []
                 pick["silent"]=not (cut.caption or cut.lines or cut.subtitles)
             else:

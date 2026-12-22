@@ -515,7 +515,7 @@ def reopen(uid, path, plan, settings):
             surface_plan = tool.revise(base, {"surface_text": plan["surface_text"]}).id
         return dict(kind=kind, source=sid, surface_plan=surface_plan, duration=info["source"]["duration"],
                     tracks=info["caption_tracks"], start=plan["start"], end=plan["end"],
-                    lines=settings.get("lines") or lines, position=position,
+                    lines=settings.get("lines") or lines, position=position, placement=settings.get("placement"),
                     caption=settings.get("caption", overlay.get("text", "")),
                     subtitles=bool(plan["captions_enabled"] and not lines),
                     track=settings.get("track"), flattened=kind == "gif")
@@ -585,12 +585,32 @@ def share_width(source, duration, profile):
     return max(160, math.isqrt(pixels * width // source["height"]) // 2 * 2)
 
 
-def caption_overlay(source, text, position, max_width):
+def merged_placement(default, local):
+    if not default or not local:
+        return local or default
+    values = local.model_dump(exclude_none=True)
+    if local.alignment and local.x is None:
+        values["x"] = None
+    if local.position and local.y is None:
+        values["y"] = None
+    return default.model_copy(update=values)
+
+
+def caption_overlay(source, text, position, max_width, placement=None):
     # Outtake draws captions in output pixels, after correcting aspect and scaling.
     width = display_width(source)
     scale = min(1, max_width / width)
     width = max(2, int(width * scale) // 2 * 2)
     height = max(2, int(source["height"] * scale) // 2 * 2)
+    alignment = placement and placement.alignment or "center"
+    x = {"left": .045, "center": .5, "right": .955}[alignment]
+    if placement:
+        position = placement.position or position
+        if placement.x is not None:
+            x = placement.x
+    # Wrap within the space on the correct side of an explicit anchor.
+    space = {"left": 1-x, "right": x, "center": 2*min(x,1-x)}[alignment]
+    available = width * min(.91, max(.25, space - .045))
     fallback = None
     for size in range(int(min(256, max(12, height * .098), width / 12)), 9, -1):
         if fallback and size < fallback["size"] * .96:
@@ -601,17 +621,28 @@ def caption_overlay(source, text, position, max_width):
             line = ""
             for word in paragraph.split():
                 joined = (line + " " + word).strip()
-                if line and font.getlength(joined) > width * .91:
+                if line and font.getlength(joined) > available:
                     lines.append(line)
                     line = word
                 else:
                     line = joined
             lines.append(line)
         ratio = len(lines) * (size + 7) / height
-        if ratio <= .52 and len(lines) <= 4 and all(font.getlength(v) <= width * .91 for v in lines):
+        if ratio <= .52 and len(lines) <= 4 and all(font.getlength(v) <= available for v in lines):
             y = {"top": .05, "middle": (1 - ratio) / 2, "bottom": .96 - ratio}
             overlay = {"text": "\n".join(lines), "size": size,
                        "outline_width": min(12, max(1, size//12)), "y": y[position]}
+            if placement:
+                anchor = {"left": "la", "center": "ma", "right": "ra"}[alignment]
+                box = ImageDraw.Draw(Image.new("L", (1, 1))).multiline_textbbox(
+                    (0, 0), overlay["text"], font=font, anchor=anchor, align=alignment,
+                    stroke_width=overlay["outline_width"])
+                if box[2]-box[0] > width or box[3]-box[1] > height:
+                    continue
+                top = placement.y if placement.y is not None else overlay["y"]
+                overlay.update(alignment=alignment,
+                               x=max(0, -box[0]/width, min(x, 1-box[2]/width)),
+                               y=max(0, -box[1]/height, min(top, 1-box[3]/height)))
             # Try a slightly smaller font before stranding one word on a third line.
             if len(lines) > 2 and len(lines[-1].split()) == 1 and len(text.splitlines()) == 1:
                 fallback = fallback or overlay
@@ -679,11 +710,12 @@ def make_plan(tool, edit):
         if rate:
             changes["fps"] = min(60, max(1, round(rate)))
     if edit.caption:
-        changes["overlay"] = caption_overlay(shape, edit.caption, edit.position, max_width)
+        changes["overlay"] = caption_overlay(shape, edit.caption, edit.position, max_width, edit.placement)
     if edit.lines:
         changes["cues"] = [dict(id=f"cue_line{i}", start=edit.start + line.start,
                                 end=min(end, edit.start + line.end),
-                                **caption_overlay(shape, line.text, edit.position, max_width))
+                                **caption_overlay(shape, line.text, edit.position, max_width,
+                                                  merged_placement(edit.placement, line.placement)))
                            for i, line in enumerate(edit.lines)]
     elif edit.subtitles and plan.cues:
         # Retain original times, IDs and evidence, wrapping each line for the GIF.
@@ -692,7 +724,7 @@ def make_plan(tool, edit):
             entry = cue.model_dump()
             if cue.origin == "caption" and cue.text.strip():
                 position = "top" if edit.caption and edit.position == "bottom" else "bottom"
-                entry.update(caption_overlay(shape, cue.text, position, max_width))
+                entry.update(caption_overlay(shape, cue.text, position, max_width, edit.placement if not edit.caption else None))
             cues.append(entry)
         changes["cues"] = cues
     return tool.revise(plan, changes) if changes else plan

@@ -197,7 +197,7 @@ def loop_bounds(path,start,end):
     return start,end
 
 
-def audition(path, start, end, descriptions):
+def audition(path, start, end, descriptions, *, focus=False):
     """Return local shot boundaries and visual comparisons within each shot."""
     with lock:
         try:
@@ -216,6 +216,9 @@ def audition(path, start, end, descriptions):
             if not len(frames):
                 return {"available":False}
             ranges=shots(np,frames)
+            if focus:
+                # Subdivide even a continuous shot to see short actions without a cut.
+                ranges=[(i,min(i+6,b)) for a,b in ranges for i in range(a,b,6)]
             samples=[a+int((b-a-1)*fraction) for a,b in ranges for fraction in (.2,.5,.8)]
             pixels=frames[samples].astype(np.float32)/255
             pixels-=[.48145466,.4578275,.40821073]

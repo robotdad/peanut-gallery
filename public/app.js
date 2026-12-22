@@ -941,6 +941,42 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
   const source={kind,source:data.source}, tracks=data.tracks.filter(x=>x.kind==="text")
   const ordered=[...tracks,...data.tracks.filter(x=>x.kind!=="text")]
   const duration=Math.floor(data.duration*1000)/1000
+  function placementControls(single=false){
+    const inherit=single?"":'<option value="">Default</option>'
+    return '<div class="placement"><div class="line">'+
+      '<label>Vertical<select class="vertical" '+(single?'id="position"':'')+'>'+inherit+
+      '<option value="bottom">Bottom</option><option value="middle">Middle</option><option value="top">Top</option></select></label>'+
+      '<label>Horizontal<select class="alignment">'+inherit+'<option value="center">Center</option><option value="left">Left</option><option value="right">Right</option></select></label></div>'+
+      '<details><summary>Fine-tune placement</summary><div class="line">'+
+      '<label>Across (%)<input class="anchorX" type="number" inputmode="decimal" min="0" max="100" step="any" placeholder="Auto"></label>'+
+      '<label>Down (%)<input class="anchorY" type="number" inputmode="decimal" min="0" max="100" step="any" placeholder="Auto"></label></div>'+
+      '<small>Measured from the top left. Clear a number to use the menu above.</small></details></div>'
+  }
+  function setupPlacement(box,placement){
+    const horizontal=box.querySelector(".alignment"), vertical=box.querySelector(".vertical")
+    const x=box.querySelector(".anchorX"), y=box.querySelector(".anchorY")
+    if(placement?.alignment)horizontal.value=placement.alignment
+    if(placement?.position)vertical.value=placement.position
+    if(placement?.x!=null)x.value=Number((placement.x*100).toFixed(8))
+    if(placement?.y!=null)y.value=Number((placement.y*100).toFixed(8))
+    box.querySelector("details").open=!!(x.value||y.value)
+    horizontal.oninput=()=>{x.value=""}
+    vertical.oninput=()=>{y.value=""}
+    box.oninput=changed
+  }
+  function placementValue(box){
+    const alignment=box.querySelector(".alignment").value
+    const vertical=box.querySelector(".vertical")
+    const placement={}
+    if(!vertical.id&&vertical.value)placement.position=vertical.value
+    if(alignment&&(!vertical.id||alignment!=="center"))placement.alignment=alignment
+    for(const axis of ["x","y"]){
+      const el=box.querySelector(".anchor"+axis.toUpperCase())
+      if(!el.validity.valid)throw Error("Choose a position between 0 and 100%.")
+      if(el.value!=="")placement[axis]=el.valueAsNumber/100
+    }
+    return Object.keys(placement).length?placement:undefined
+  }
   const provider=state.provider==="gemini"?"Gemini":"ChatGPT"
   show(original?"Edit GIF":"Make a GIF",(draft?'<button class="secondary" id="backIdeas">← Back to chat</button>':"")+'<div class="editor"><div class="stack"><p>'+esc(label)+' · '+stamp(duration)+'</p>'+
     '<div class="preview"><img hidden id="sample" alt="Preview of your cut"><p id="pending">Preview your cut here</p></div>'+
@@ -959,7 +995,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     '<label class="check"><input type="checkbox" id="timed">Time each line of dialogue</label>'+
     '<label id="whole">Caption<textarea id="caption" rows="2" maxlength="100" placeholder="Go on, say the quiet part…"></textarea></label>'+
     '<div class="stack" hidden id="dialogue"><small>Seconds from the start of your cut. Turn off timed lines to write a single caption.</small><small id="outside" role="status" hidden></small><div class="stack" id="lines"></div><button class="secondary" id="addLine">Add line</button></div>'+
-    '<label>Caption position<select id="position"><option value="bottom">Bottom</option><option value="middle">Middle</option><option value="top">Top</option></select></label>'+
+    '<div id="defaultPlacement">Caption defaults'+placementControls(true)+'</div>'+
     (data.tracks.length?'<label class="check"><input type="checkbox" id="subtitles" checked>Include source subtitles</label>':"")+
     '<button id="checkEdit" class="secondary">Preview edit</button>'+saveOptions()+'</div></div>',"wide")
   const current=view
@@ -1002,7 +1038,9 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
   function nudge(delta){const [a,b]=range();move(a+delta,b+delta)}
   act($("#earlier"),()=>nudge(-1))
   act($("#later"),()=>nudge(1))
-  for(const el of $$("#start,#end,#position,#caption,#subtitles,#track"))el.oninput=changed
+  const defaultPlacement=$("#defaultPlacement .placement")
+  setupPlacement(defaultPlacement,cut?.placement)
+  for(const el of $$("#start,#end,#caption,#subtitles,#track"))el.oninput=changed
   $("#start").onchange=$("#end").onchange=fitLines
   function addLine(line){
     const rows=$$("#lines fieldset")
@@ -1012,6 +1050,8 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     const from=last?Number(last.querySelector(".until").value):0
     const row=document.createElement("fieldset")
     row.innerHTML='<div class="line"><label>From<input type="number" step=".001" min="0" class="from"></label><label>To<input type="number" step=".001" min="0" class="until"></label><button class="icon" aria-label="Remove line">'+icon("close")+'</button></div><input aria-label="Dialogue" maxlength="120" class="words" placeholder="What did they say?">'
+    row.insertAdjacentHTML("beforeend",placementControls())
+    setupPlacement(row.querySelector(".placement"),line?.placement)
     row.querySelector(".from").value=line?.start??from
     row.querySelector(".until").value=line?.end??Number(Math.min(end-start,from+2).toFixed(3))
     row.querySelector(".words").value=line?.text||""
@@ -1025,7 +1065,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     if(cut)anchor()
     row.oninput=e=>{
       changed()
-      if(cut&&!e.target.matches(".words")){try{anchor()}catch{anchors.delete(row)}}
+      if(cut&&e.target.matches(".from,.until")){try{anchor()}catch{anchors.delete(row)}}
     }
     act(row.querySelector("button"),()=>{row.remove();changed()})
     $("#lines").append(row)
@@ -1067,12 +1107,12 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     fitLines()
     const lines=timed?$$("#lines fieldset:not([hidden])").map(row=>({
       start:row.querySelector(".from").valueAsNumber,end:row.querySelector(".until").valueAsNumber,
-      text:row.querySelector(".words").value.trim()})):[]
+      text:row.querySelector(".words").value.trim(),placement:placementValue(row)})):[]
     if(timed&&!lines.length)throw Error("Add a line inside this cut or turn off timed dialogue.")
     if(lines.some(l=>!l.text||!Number.isFinite(l.start)||!Number.isFinite(l.end)))throw Error("Add dialogue and both times for each line.")
     const payload={...source,...proposal,surface_plan:data.surface_plan||null,start,end,title,request_id:request,caption:timed?"":$("#caption").value,lines,
       parent:original?.id,...(save||{}),
-      track:$("#track")?.value||null,position:$("#position").value,subtitles:!timed&&!!$("#subtitles")?.checked}
+      track:$("#track")?.value||null,position:$("#position").value,placement:placementValue(defaultPlacement),subtitles:!timed&&!!$("#subtitles")?.checked}
     const pending=$("#pending"), rev=revision
     busy=true
     const saveButton=document.activeElement?.closest(".savePanel button")

@@ -119,6 +119,15 @@ after the selected interval are context and do not establish who spoke inside it
 Do not move off the matching dialogue based on competing visual labels. Distinguish
 a verified later occurrence from a guess about character identity. If all you did was inspect,
 explain the uncertainty. The browser alone confirms the preview is on screen.
+Treat a visible action (including scratching a record) as a visual cue. When extending
+to include it, check the added interval using inspect_cut with focus_start and focus_end
+in absolute source seconds, contrasting the action against the same scene at rest.
+Do not claim confirmation beyond the visual evidence.
+Place a whole caption with edit_current.change.placement. To position separate speakers
+use set_dialogue with a placement on EACH line. For left then right use alignment left
+then right, keeping the existing vertical position and pause unless asked to change it.
+For precise placement set x and y as fractions of the frame from the left and top.
+Omit x and y for automatic margins. Preserve unchanged lines, timing and positions.
 When splitting or retiming captions on unchanged footage, use set_dialogue. Give each
 speaker their own line. Leave a gap for a pause. Use seconds from zero to the current
 preview duration, never source timestamps. Use the existing words unless asked to rewrite.
@@ -163,8 +172,22 @@ SPECS = {
  "draft_action": ("Undo a draft edit or keep both original and new GIF.", {"action":{"type":"string","enum":["undo","separate"]}}, ["action"]),
 }
 
+PLACEMENT = {"type":"object","additionalProperties":False,"properties":{
+    "alignment":{"type":"string","enum":["left","center","right"]},
+    "position":{"type":"string","enum":["top","middle","bottom"]},
+    "x":{"type":"number","minimum":0,"maximum":1,"description":"Horizontal anchor from left."},
+    "y":{"type":"number","minimum":0,"maximum":1,"description":"Top of text from top."}}}
+_edit = SPECS["edit_current"][1]["change"]["properties"]
+_edit["placement"] = PLACEMENT
+_edit["lines"]["items"]["properties"]["placement"] = PLACEMENT
+SPECS["join_beats"][1]["beats"]["items"]["properties"]["placement"] = PLACEMENT
+SPECS["apply_clip_subtitle"][1]["placement"] = PLACEMENT
+for field in ("focus_start", "focus_end"):
+    SPECS["inspect_cut"][1][field] = {"type":"number","minimum":0,
+        "description":"Use both bounds for a close look at up to three seconds in the selected window."}
+
 SPECS["set_dialogue"] = (
-    "Replace the current caption with timed lines. Preserve footage and placement. Times are seconds from zero in this GIF.",
+    "Replace the current caption with timed lines. Set placement per speaker as needed. Preserve footage. Times are seconds from zero in this GIF.",
     {"lines": dict(SPECS["edit_current"][1]["change"]["properties"]["lines"], minItems=1, maxItems=12)},
     ["lines"],
 )

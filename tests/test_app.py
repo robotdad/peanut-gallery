@@ -565,6 +565,63 @@ class Troop(unittest.TestCase):
         self.assertEqual(data.cut.start,3015.678)
         self.assertEqual(data.cut.end,3018.762)
 
+    def test_two_speakers_keep_their_anchors(self):
+        import gallery_agent
+        for name in ("set_dialogue", "edit_current"):
+            props = gallery_agent.SPECS[name][1]
+            if name == "edit_current":
+                props = props["change"]["properties"]
+            self.assertIn("placement",props["lines"]["items"]["properties"])
+        subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i",
+                        "color=black:size=320x240:rate=12:duration=3","-c:v","libx264",str(self.clip)],check=True)
+        pick=self.select_source()
+        data=server.Turn(query="Question left, answer right",provider="codex",media=pick,
+                         cut=dict(start=0,end=2,caption="One? Two."),duration=3)
+        tools=gallery_tools.GalleryTools(data,{"uid":"probe"})
+        lines=[dict(start=0,end=.7,text="One?",placement=dict(alignment="left",position="top")),
+               dict(start=1,end=2,text="Two.",placement=dict(alignment="right",x=.88,y=.72))]
+        tools.invoke("set_dialogue",dict(lines=lines))
+        edit=dict(**pick,**tools.result["cut"],title="Two speakers",request_id="a"*32)
+        preview=self.owner.post("/api/preview",json=edit)
+        self.assertEqual(preview.status_code,200)
+        saved=self.owner.post("/api/render",json=edit).json()["id"]
+        self.assertEqual(self.owner.get("/g/"+saved).content,preview.content)
+        with Image.open(next(self.root.glob("people/*/exports/*/*.gif"))) as gif:
+            def bounds(index):
+                gif.seek(index)
+                return gif.convert("L").point(lambda v: 255 if v>150 else 0).getbbox()
+            left=bounds(2)
+            self.assertLess(left[2],120)
+            self.assertLess(left[3],80)
+            self.assertIsNone(bounds(12))
+            right=bounds(20)
+            self.assertGreater(right[0],180)
+            self.assertGreater(right[1],150)
+        reopened=self.owner.post("/api/remix/"+saved,json={}).json()
+        self.assertEqual(reopened["lines"],edit["lines"])
+        tools.invoke("trim_edge",dict(edge="end",seconds=.2))
+        self.assertEqual(data.cut.lines[1].placement.x,.88)
+        tools.invoke("set_dialogue",dict(lines=[dict(start=0,end=.6,text="One?"),
+                                               dict(start=1,end=1.7,text="Three.")]))
+        self.assertEqual(data.cut.lines[1].placement.alignment,"right")
+        with self.assertRaises(ValueError):
+            tools.invoke("edit_current",dict(change=dict(placement=dict(x=1.1))))
+        tools.invoke("edit_current",dict(change=dict(placement=dict(alignment="center",position="middle"))))
+        self.assertTrue(all(line.placement is None for line in data.cut.lines))
+        self.assertEqual(data.cut.position,"middle")
+
+    def test_inspect_visual_action_in_extension(self):
+        data=server.Turn(query="Check the record scratch",provider="codex",
+            media=dict(kind="Movies",source="source_"+"a"*64),cut=dict(start=1,end=4.4),duration=7)
+        tools=gallery_tools.GalleryTools(data,{"uid":"probe"})
+        with patch.object(reels,"library") as lib, patch.object(vision,"audition",return_value={"available":True}) as inspect:
+            lib.return_value.source_details.return_value={"source":{"path":"clip","duration":7}}
+            args=dict(window="current",focus_start=3,focus_end=4.4,descriptions=["hand scratching record"])
+            tools.invoke("inspect_cut",args)
+            inspect.assert_called_once_with("clip",3,4.4,args["descriptions"],focus=True)
+            with self.assertRaises(server.HTTPException):
+                tools.invoke("inspect_cut",dict(args,focus_end=7))
+
     def test_agent_edits_validate_and_retime(self):
         data=server.Turn(query="trim",provider="codex",cut=dict(start=.2,end=2.9,
             lines=[dict(start=.2,end=1,text="Coffee?"),dict(start=1.2,end=2.6,text="Yes!")]),

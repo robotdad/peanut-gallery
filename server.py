@@ -1026,7 +1026,7 @@ def render(data: Edit, user: User):
             con.execute("INSERT INTO gifs VALUES (?,?,?,?,?,?,?)",
                         (key, uid, data.title, searchable_text(receipt["plan"]),
                          data.shared, time.time(), data.request_id))
-            settings = data.model_dump(include={"lines", "caption", "position", "track"})
+            settings = data.model_dump(include={"lines", "caption", "position", "placement", "track"})
             if WORKSTATION:
                 settings["mine_only"] = data.mine_only
             settings["media"] = reels.media_ref(data.kind, Path(receipt["plan"]["source"]["path"]))
