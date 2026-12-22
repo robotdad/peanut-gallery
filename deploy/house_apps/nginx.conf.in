@@ -31,14 +31,12 @@ http {
         "~(?:^|;[ ]*)__Host-@APP@-flow=([A-Za-z0-9_-]{43})(?:;|$)" $1;
     }
     server {
-        listen @IP@:@PORT@ ssl;
+        listen @LISTEN@;
         server_name @NAME@;
-        if ($http_host != "@NAME@:@PORT@") { return 403; }
+        if ($http_host != "@HOST@") { return 403; }
+        @TRANSPORT@
         allow @LAN@;
         deny all;
-        ssl_certificate /etc/@APP@/site.crt;
-        ssl_certificate_key /etc/@APP@/site.key;
-        ssl_protocols TLSv1.2 TLSv1.3;
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options nosniff always;
         add_header X-Frame-Options SAMEORIGIN always;

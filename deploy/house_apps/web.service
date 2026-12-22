@@ -4,7 +4,7 @@ Wants=network-online.target
 After=network-online.target docker.service
 
 [Service]
-ExecStart=/usr/bin/setpriv --reuid=@WEB_UID@ --regid=@WEB_UID@ --clear-groups --no-new-privs /usr/sbin/nginx -c /etc/@APP@/nginx.conf -e stderr -g "daemon off;"
+ExecStart=/usr/bin/setpriv --reuid=@WEB_UID@ --regid=@WEB_UID@ --clear-groups --no-new-privs @BIND_ARGS@/usr/sbin/nginx -c /etc/@APP@/nginx.conf -e stderr -g "daemon off;"
 Restart=on-failure
 RestartSec=10
 ProtectSystem=strict
@@ -13,7 +13,7 @@ PrivateTmp=yes
 BindReadOnlyPaths=@SOCKETS@:/run/@APP@-web-sockets
 PrivateDevices=yes
 NoNewPrivileges=yes
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID@BIND_CAP@
 RestrictAddressFamilies=AF_UNIX AF_INET
 UMask=0077
 

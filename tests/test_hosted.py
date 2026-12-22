@@ -5,9 +5,43 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from deploy.house_apps import install
 
 
 class Hosted(unittest.TestCase):
+    def test_web_listener(self):
+        # RFC 5737 documentation network.
+        config = dict(app="demo", origin="https://example.test", ip="192.0.2.1", lan="192.0.2.0/24")
+        for suffix in ("", ":443", ":8443"):
+            settings = install.web_settings(dict(config, origin=config["origin"] + suffix))
+            host = "example.test:8443" if suffix == ":8443" else "example.test"
+            self.assertEqual(settings["HOST"], host)
+            self.assertEqual(settings["ORIGIN"], "https://" + host)
+            self.assertEqual(settings["LISTEN"], config["ip"] + (suffix or ":443") + " ssl")
+            self.assertEqual(bool(settings["BIND_CAP"]), suffix != ":8443")
+            self.assertNotIn("real_ip", settings["TRANSPORT"])
+        for suffix in (":0", ":65536", ":", "/", "@invalid", "?query"):
+            with self.assertRaises(ValueError):
+                install.web_settings(dict(config, origin=config["origin"] + suffix))
+
+    def test_proxy_listener(self):
+        proxy = dict(listen_ip="192.0.2.2", listen_port=8080, trusted_ip="192.0.2.3")
+        config = dict(app="demo", origin="https://example.test", lan="192.0.2.0/24",
+                      reverse_proxy=proxy)
+        settings = install.web_settings(config)
+        self.assertEqual(settings["HOST"], "example.test")
+        self.assertEqual(settings["LISTEN"], "192.0.2.2:8080")
+        self.assertFalse(settings["BIND_CAP"])
+        transport = settings["TRANSPORT"]
+        self.assertIn("set_real_ip_from 192.0.2.3;", transport)
+        self.assertIn("real_ip_header X-Forwarded-For;", transport)
+        self.assertIn('$realip_remote_addr != "192.0.2.3"', transport)
+        self.assertIn("absolute_redirect off;", transport)
+        self.assertNotIn("ssl", transport)
+        for bad in (dict(listen_port=0), dict(trusted_ip=config["lan"]), dict(listen_ip="*")):
+            with self.assertRaises(ValueError):
+                install.web_settings(dict(config, reverse_proxy={**proxy, **bad}))
+
     def test_hosted_members(self):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([sys.executable,"-c",CHECK],check=True,cwd=Path(__file__).resolve().parents[1],

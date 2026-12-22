@@ -3,7 +3,6 @@ import ipaddress
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import shutil
 import subprocess
@@ -18,18 +17,58 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def web_settings(config):
+    """Keep the browser authority independent of the optional private listener."""
+    origin = config["origin"]
+    require(re.fullmatch(r"https://[a-z0-9.-]+(?::[1-9][0-9]{0,4})?", origin),
+            "Expected https://hostname with an optional port")
+    url = urlsplit(origin)
+    require(all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                for label in url.hostname.split(".")), "Invalid hostname")
+    if url.port == 443:
+        url = urlsplit("https://" + url.hostname)
+    lan = ipaddress.IPv4Network(config["lan"])
+    require(lan.is_private, "Use a private network")
+    proxy = config.get("reverse_proxy")
+    if proxy is None:
+        ip = ipaddress.IPv4Address(config["ip"])
+        require(ip in lan, "Listener must be in the private network")
+        port = url.port or 443
+        transport = f"""ssl_certificate /etc/{config['app']}/site.crt;
+        ssl_certificate_key /etc/{config['app']}/site.key;
+        ssl_protocols TLSv1.2 TLSv1.3;"""
+    else:
+        require(isinstance(proxy, dict) and set(proxy) == {"listen_ip", "listen_port", "trusted_ip"},
+                "reverse_proxy requires listen_ip, listen_port and trusted_ip")
+        ip = ipaddress.IPv4Address(proxy["listen_ip"])
+        peer = ipaddress.IPv4Address(proxy["trusted_ip"])
+        require(all(addr.is_private and not addr.is_unspecified and not addr.is_reserved
+                    for addr in (ip, peer)), "Specify individual local addresses")
+        port = proxy["listen_port"]
+        require(type(port) is int and 1 <= port <= 65535, "Invalid proxy listener port")
+        # Check the socket peer before applying the LAN policy to the restored client.
+        transport = f"""set_real_ip_from {peer};
+        real_ip_header X-Forwarded-For;
+        if ($realip_remote_addr != "{peer}") {{ return 403; }}
+        if ($remote_addr = "{peer}") {{ return 403; }}
+        absolute_redirect off;"""
+    return dict(ORIGIN=url.geturl(), NAME=url.hostname, HOST=url.netloc, LAN=lan,
+                LISTEN=f"{ip}:{port}" + (" ssl" if proxy is None else ""),
+                TRANSPORT=transport,
+                BIND_CAP=" CAP_NET_BIND_SERVICE" if port < 1024 else "",
+                BIND_ARGS="--inh-caps=+net_bind_service --ambient-caps=+net_bind_service " if port < 1024 else "")
+
+
 def install(config):
+    import pwd
+
     require(os.getuid() == 0, "Needs a host administrator")
     name = config["app"]
     require(re.fullmatch("[a-z][a-z0-9-]{1,40}", name), "Invalid slug")
     require(re.fullmatch("[A-Za-z0-9 -]{1,48}", config["title"]), "Invalid title")
     require(re.fullmatch(r"[\w.-]+/[\w.-]+", config["repo"]), "Invalid repository")
-    origin = config["origin"]
-    url = urlsplit(origin)
-    require(re.fullmatch(r"https://[a-z0-9.-]+:[0-9]+", origin) and url.port, "Expected https://hostname:port")
-    ip = ipaddress.IPv4Address(config["ip"])
-    lan = ipaddress.IPv4Network(config["lan"])
-    require(ip in lan and lan.is_private, "Use a private network")
+    web_config = web_settings(config)
+    origin = web_config["ORIGIN"]
     auth, web, app = (int(config[k + "_uid"]) for k in ("auth","web","app"))
     require(min(auth,web,app)>0 and len({auth,web,app})==3, "Use different unprivileged users")
     base = Path("/etc") / name
@@ -46,16 +85,18 @@ def install(config):
     require(len({p.pw_uid for p in users.values()})==len(users) and
             all(p.pw_uid not in {0,app,auth,web} for p in users.values()), "Invalid account UID")
     require(re.fullmatch("[a-fA-F0-9]{64}",config["certificate_sha256"]), "Expected verified UGOS pin")
-    for key in ("cert","key","signer","libs"):
+    direct_tls = config.get("reverse_proxy") is None
+    for key in (("cert","key","signer","libs") if direct_tls else ("signer","libs")):
         require(Path(config[key]).exists(), "Missing "+key)
-    values = dict(APP=name,TITLE=config["title"],REPO=config["repo"],ORIGIN=origin,
-                  NAME=url.hostname,PORT=url.port,IP=ip,LAN=lan,AUTH_UID=auth,WEB_UID=web,APP_UID=app,
+    values = dict(APP=name,TITLE=config["title"],REPO=config["repo"],
+                  AUTH_UID=auth,WEB_UID=web,APP_UID=app,
                   SOCKETS=sockets,STATE=state,LOCAL=local)
     for key, value in config.get("mounts",{}).items():
-        require(key not in values and Path(value).is_absolute() and Path(value).is_dir(), "Bad mount")
+        require(key not in values and key not in web_config and Path(value).is_absolute() and Path(value).is_dir(), "Bad mount")
         values[key]=value
     require(all(re.fullmatch(r"[A-Za-z0-9.:/ _-]+", str(v)) for v in values.values()), "Invalid template value")
 
+    values.update(web_config)
     mark = HERE.parents[1] / "public" / "mark.svg"
     values["BRAND_MARK"] = mark.read_text(encoding="utf-8") if mark.is_file() else ""
     values["HOUSE_THEME"] = (HERE / "house-theme.html").read_text(encoding="utf-8")
@@ -92,8 +133,9 @@ def install(config):
     for filename in ("auth.py","nas.py","deliver.py","check.py","login.html","updates.html"):
         put(base/filename,render(filename))
     put(base/"nginx.conf",render("nginx.conf.in"))
-    put(base/"site.crt",Path(config["cert"]).read_text())
-    put(base/"site.key",Path(config["key"]).read_text(),0o640,web)
+    if direct_tls:
+        put(base/"site.crt",Path(config["cert"]).read_text())
+        put(base/"site.key",Path(config["key"]).read_text(),0o640,web)
     shutil.copytree(config["libs"],base/"libs")
     put(base/"auth.json",dict(title=config["title"],origin=origin,accounts=accounts,update_admins=admins,
         uids={k:p.pw_uid for k,p in users.items()},certificate_sha256=config["certificate_sha256"]),0o640,auth)
