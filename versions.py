@@ -64,6 +64,7 @@ def context(data):
                       cut_start=cut.start, cut_end=cut.end, flattened=data.flattened, seconds=round(cut.end - cut.start, 3),
                       available_before=min(12, cut.start),
                       available_after=max(0, min(12, round(data.duration - cut.end, 3))),
+                      dialogue_timing=f"For caption splits, supply only lines from 0 to {cut.end-cut.start:.3f}s. Leave gaps for silence. Omit shot fields.",
                       has_moving_word=bool(cut.surface_plan),
                       **cut.model_dump(exclude={"start", "end", "surface_plan"}))
     return result

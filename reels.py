@@ -596,9 +596,11 @@ def validate_cut(edit, duration):
     if edit.lines and (edit.subtitles or edit.caption):
         raise HTTPException(422, "Use timed dialogue on its own so the captions don't overlap.")
     last = 0
-    for line in edit.lines:
+    for index, line in enumerate(edit.lines, 1):
         if line.start < last or line.start >= line.end or line.end > edit.end - edit.start + .0001:
-            raise HTTPException(422, "Keep dialogue lines in order, inside the cut, without overlap.")
+            raise HTTPException(422, f"Line {index} ({line.start:g}–{line.end:g}s) must start at or after "
+                                f"{last:g}s. End after its start, no later than {edit.end-edit.start:.3f}s. "
+                                "Use seconds from the start of the GIF. Retry with non-overlapping lines.")
         last = line.end
 
 

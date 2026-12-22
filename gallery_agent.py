@@ -115,7 +115,11 @@ after the selected interval are context and do not establish who spoke inside it
 Do not move off the matching dialogue based on competing visual labels. Distinguish
 a verified later occurrence from a guess about character identity. If all you did was inspect,
 explain the uncertainty. The browser alone confirms the preview is on screen.
-For edits use edit_current and inspect its result before replying. You can remove
+When splitting or retiming captions on unchanged footage, use set_dialogue. Give each
+speaker their own line. Leave a gap for a pause. Use seconds from zero to the current
+preview duration, never source timestamps. Use the existing words unless asked to rewrite.
+If applied is false, correct the reported problem and retry. Never claim an unchanged edit.
+For other edits use edit_current and inspect its result before replying. You can remove
 or keep a described shot without asking for timestamps. When the action precedes or follows the spoken line, inspect_cut
 with window before or after. For a sequence with an unwanted shot in the middle use
 join_beats: keep only the relevant source ranges in order. Start each caption on the
@@ -151,6 +155,13 @@ SPECS = {
      "search_adjacent":{"enum":["before","after"],"type":"string"},"position":{"type":"string","enum":["top","middle","bottom"]}}}}, ["change"]),
  "draft_action": ("Undo a draft edit or keep both original and new GIF.", {"action":{"type":"string","enum":["undo","separate"]}}, ["action"]),
 }
+
+SPECS["set_dialogue"] = (
+    "Replace the current caption with timed lines. Preserve footage and placement. Times are seconds from zero in this GIF.",
+    {"lines": dict(SPECS["edit_current"][1]["change"]["properties"]["lines"], minItems=1, maxItems=12)},
+    ["lines"],
+)
+
 
 def subscription_path():
     target=Path(os.getenv("TROOP_AGENT_TOKEN_FILE") or Path.home()/".peanut-gallery-agent"/"subscription.json")

@@ -483,6 +483,21 @@ class Switch(Model):
     enabled: bool
 
 
+class Rename(Model):
+    title: str = Field(min_length=1, max_length=70, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
+@app.post("/api/rename/{key}")
+def rename(key: str, data: Rename, user: User):
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row, _ = lookup(con, key, user)
+        if not row or row["uid"] != user["uid"]:
+            raise HTTPException(403, "You can only rename your own GIFs.")
+        con.execute("UPDATE gifs SET title=? WHERE id=?", (data.title, key))
+    return {"title": data.title}
+
+
 @app.post("/api/mine-only/{key}")
 def mine_only(key: str, data: Switch, user: User):
     """Workstation collection placement only. No accounts or network sharing."""

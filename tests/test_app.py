@@ -178,6 +178,16 @@ class Troop(unittest.TestCase):
         self.assertFalse(gallery(author)[key]["hidden"])
         self.assertEqual(reader.post("/api/hide/"+key, json=dict(scope="me", enabled=False)).status_code, 200)
         self.assertEqual(reader.post("/api/heart/"+key, json={"enabled": True}).status_code, 200)
+        before = gallery(reader)
+        rename = "/api/rename/" + key
+        for other in (reader, admin):
+            self.assertEqual(other.post(rename, json={"title":"Changed"}).status_code, 403)
+        for invalid in ("   ", "X"*71, "a\nb"):
+            self.assertEqual(author.post(rename, json={"title":invalid}).status_code, 422)
+        self.assertEqual(author.post(rename, json={"title":"  Coffee break  "}).status_code, 200)
+        before[key]["title"] = "Coffee break"
+        self.assertEqual(gallery(reader), before)
+        self.assertEqual(author.get("/g/"+key).content, original)
         cut = reader.post("/api/remix/"+key, json={})
         self.assertNotIn(str(self.root), cut.text)
         self.assertEqual(cut.json()["lines"], [dict(start=.25, end=1.65, text="Coffee, please")])
@@ -459,6 +469,32 @@ class Troop(unittest.TestCase):
         self.assertEqual(chosen["group_seconds"],1.45)
         self.assertEqual(tools.data.cut.caption,"")
         self.assertEqual(tools.data.cut.lines[0].end,1.15)
+
+    def test_split_dialogue_preserves_shot_position_and_pause(self):
+        lines = [dict(start=0, end=1.15, text="What are you doing?"),
+                 dict(start=1.55, end=3.766, text="Just a bit of routine mischief.")]
+        for tool, extra in (("set_dialogue", {}), ("edit_current", {"search_adjacent":"after"})):
+            data = server.Turn(query="Separate the speakers", duration=800,
+                               cut=dict(start=779.918, end=783.684, position="top",
+                                        caption=" ".join(line["text"] for line in lines)))
+            tools = gallery_tools.GalleryTools(data, {"uid":"probe"})
+            original = data.cut.model_dump()
+            def invoke(cues):
+                args = dict(lines=cues, **extra)
+                return tools.invoke(tool, args if tool=="set_dialogue" else {"change":args})
+            for invalid in (dict(lines[1], start=1), dict(lines[1], end=4)):
+                with self.assertRaises(server.HTTPException) as rejected:
+                    invoke([lines[0], invalid])
+                feedback = gallery_tools.rejection(rejected.exception)["output"]
+                self.assertFalse(feedback["applied"])
+                self.assertIn("Line 2", feedback["retry"])
+                self.assertIn("3.766", feedback["retry"])
+                self.assertEqual(data.cut.model_dump(), original)
+                self.assertFalse(tools.result)
+            with patch.object(vision, "locate", side_effect=AssertionError):
+                result = invoke(lines)
+            self.assertEqual(result["preview"], dict(original, lines=lines, caption=""))
+            self.assertIsNone(tools.edit_recovery)
 
     def test_agent_edits_validate_and_retime(self):
         data=server.Turn(query="trim",provider="codex",cut=dict(start=.2,end=2.9,

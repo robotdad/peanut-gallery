@@ -49,11 +49,11 @@ class GalleryTools:
             value=self._invoke(name,args)
             if name=="inspect_cut":
                 self.last_inspection=value
-            if name in ("edit_current","trim_preview"):
+            if name in ("edit_current","trim_preview","set_dialogue"):
                 self.edit_recovery=None
             return value
         except Exception as exc:
-            if name in ("edit_current","trim_preview") and (isinstance(exc,ValidationError) or isinstance(exc,HTTPException) and exc.status_code==422):
+            if name in ("edit_current","trim_preview","set_dialogue") and (isinstance(exc,ValidationError) or isinstance(exc,HTTPException) and exc.status_code==422):
                 self.edit_recovery=tool_error(exc)
             frame=exc.__traceback__
             while frame.tb_next:
@@ -435,10 +435,15 @@ class GalleryTools:
             rate=max(1,min(10,int(40/duration)))
             return dict(preview_seconds=round(duration,3),
                         **reels.excerpt_sheet(source["path"],0,seek=cut.start,duration=duration,fps=rate))
-        if name in ("trim_preview","edit_current"):
+        if name in ("trim_preview","edit_current","set_dialogue"):
             if not self.data.cut:
                 raise ValueError("No current GIF")
-            if name=="trim_preview":
+            if name=="set_dialogue":
+                # Only replace words. No shot lookup, shifts or position defaults.
+                if set(args)!={"lines"} or not args["lines"]:
+                    raise HTTPException(422,"Supply just the timed lines for the current clip.")
+                change=versions.Change(lines=args["lines"])
+            elif name=="trim_preview":
                 start,end=float(args["start"]),float(args["end"])
                 duration=round(self.data.cut.end-self.data.cut.start,3)
                 if not 0<=start<end<=duration:
@@ -452,7 +457,10 @@ class GalleryTools:
                     fields.pop("caption")
                 change=versions.Change.model_validate(fields)
             if change.search_adjacent and not change.keep_shot:
-                raise HTTPException(422, "Name the nearby shot to keep.")
+                if change.lines and not change.remove_shot and not change.start_shift and not change.end_shift:
+                    change.search_adjacent=None
+                else:
+                    raise HTTPException(422, "Use search_adjacent only with keep_shot. For dialogue alone retry with only lines.")
             if change.keep_shot or change.remove_shot:
                 if not self.data.media:
                     raise HTTPException(422,"Select a clip before editing its shots.")
@@ -511,6 +519,14 @@ def tool_error(exc):
     return "The operation did not complete."
 
 
+def rejection(exc):
+    # Amplifier can omit failed tool results from the next model turn.
+    # Deliver correctable validation feedback as explicit, unchanged state.
+    if isinstance(exc, ValidationError) or isinstance(exc, HTTPException) and exc.status_code == 422:
+        return {"output":{"applied":False,"retry":tool_error(exc)}}
+    return {"error":tool_error(exc)}
+
+
 def request(context,tools):
     import socket
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as sock:
@@ -530,7 +546,7 @@ def request(context,tools):
                 value=tools.invoke(message["tool"],message["arguments"])
                 send({"output":value})
             except Exception as e:
-                send({"error":tool_error(e)})
+                send(rejection(e))
         raise RuntimeError("Agent tool limit exceeded")
 
 
@@ -540,6 +556,6 @@ async def local(context,tools):
         try:
             return await asyncio.to_thread(tools.invoke,name,args)
         except (HTTPException,ValidationError) as exc:
-            return {"error": tool_error(exc)}
+            return rejection(exc)
     reply=await asyncio.wait_for(gallery_agent.run(context,call),timeout=180)
     return dict(**tools.result,reply=reply)

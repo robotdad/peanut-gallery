@@ -565,6 +565,36 @@ function confirmDelete(i){
     message("GIF removed")
   })
 }
+function renameGif(i){
+  show("Rename GIF",'<form class="stack" id="renameForm">'+
+    '<label>GIF name<input id="gifName" required maxlength="70" autocomplete="off"></label>'+
+    (i.shared?'<small>Your family will see the new name.</small>':"")+
+    '<div class="transfer"><button class="primary" type="submit">Save name</button>'+
+    '<button class="secondary" type="button" id="cancelRename">Cancel</button></div></form>')
+  const form=$("#renameForm"), name=$("#gifName"), save=form.querySelector("button")
+  name.value=i.title
+  name.focus()
+  name.select()
+  name.oninput=()=>{save.disabled=!name.value.trim()}
+  $("#cancelRename").onclick=()=>focusGif(i)
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(save.disabled||!name.value.trim())return
+    if(name.value.trim()===i.title)return focusGif(i)
+    save.disabled=name.disabled=$("#cancelRename").disabled=true
+    try{
+      await api("rename/"+i.id,{title:name.value.trim()})
+      release(i.id)
+      await refresh()
+      const updated=state.items.find(item=>item.id===i.id)
+      if(form.isConnected&&modal.open&&updated)focusGif(updated,"GIF renamed.")
+    }catch(e){
+      if(!form.isConnected)return
+      save.disabled=name.disabled=$("#cancelRename").disabled=false
+      message(e.message)
+    }
+  }
+}
 function focusGif(i,hint="",ready){
   const parent=state.items.find(item=>item.id===i.parent)
   const canDelete=i.mine&&!i.shared||tab==="review"&&i.review
@@ -585,6 +615,7 @@ function focusGif(i,hint="",ready){
     (i.mine&&!state.workstation?'<button class="secondary" id="sendCopy">Send a copy…</button><div id="copyRecipients" hidden></div>':"")+
     (parent?'<button id="parent">Original · '+esc(parent.title)+'</button>':"")+
     '<details class="moreActions" '+(i.hidden||hint===sendHelp||hint===copyHelp?"open":"")+'><summary>More options</summary><div class="manage">'+alternatives+
+    (i.mine?'<button id="rename" class="secondary">Rename</button>':"")+
     '<button class="secondary saveVideo">'+icon("download")+'Download video</button>'+
     '<a class="btn secondary" href="/g/'+i.id+'/small" download>'+icon("download")+'Download smaller GIF</a>'+
     (i.mine&&!state.workstation&&!i.hidden?'<button id="visibility" class="secondary">'+icon(i.shared?"lock":"family")+(i.shared?"Make private":"Add to family gallery")+'</button>':"")+
@@ -595,6 +626,7 @@ function focusGif(i,hint="",ready){
     (i.manage&&!i.mine&&!state.workstation&&!i.hidden?'<button id="archive">Hide from family gallery</button>':"")+
     '</details></div>',"focus")
   $("#backToGallery").onclick=()=>modal.close()
+  if($("#rename"))$("#rename").onclick=()=>renameGif(i)
   if($("#sendCopy"))act($("#sendCopy"),async()=>{
     const panel=$("#copyRecipients")
     const people=await api("recipients")
