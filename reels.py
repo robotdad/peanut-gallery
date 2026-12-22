@@ -605,7 +605,11 @@ def validate_cut(edit, duration):
 def make_plan(tool, edit):
     source = tool.source_details(edit.source, fingerprint_source=False)["source"]
     validate_cut(edit, source["duration"])
-    values = dict(start=edit.start, end=edit.end, title=edit.title, overlay=None,
+    # The editor displays milliseconds, while the final frame can end between them.
+    end = min(edit.end, source["duration"])
+    if edit.start >= end:
+        raise HTTPException(422, "Start the cut before the end of the video.")
+    values = dict(start=edit.start, end=end, title=edit.title, overlay=None,
                   captions_enabled=False)
     if edit.finding and edit.candidate:
         finding = tool.get_finding(edit.finding)
@@ -636,7 +640,7 @@ def make_plan(tool, edit):
         changes["overlay"] = caption_overlay(shape, edit.caption, edit.position)
     if edit.lines:
         changes["cues"] = [dict(id=f"cue_line{i}", start=edit.start + line.start,
-                                end=edit.start + line.end,
+                                end=min(end, edit.start + line.end),
                                 **caption_overlay(shape, line.text, edit.position))
                            for i, line in enumerate(edit.lines)]
     elif edit.subtitles and plan.cues:
