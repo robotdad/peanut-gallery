@@ -81,7 +81,8 @@ class Troop(unittest.TestCase):
         preview = self.owner.post("/api/preview", json=edit)
         self.assertEqual(preview.content[:3], b"GIF")
         self.assertFalse(self.owner.get("/api/gallery").json()["items"])
-        key = self.owner.post("/api/render", json=edit).json()["id"]
+        with patch.object(reels, "make_plan", side_effect=AssertionError("unexpected second render")):
+            key = self.owner.post("/api/render", json=edit).json()["id"]
         item = self.owner.get("/api/gallery").json()["items"][0]
         self.assertEqual(item["caption"], "Hello everyone Coffee, please")
         self.assertEqual(key, self.owner.post("/api/render", json=edit).json()["id"])
@@ -113,6 +114,27 @@ class Troop(unittest.TestCase):
             self.assertEqual(self.guest.get(url).status_code, 404)
         self.owner.post("/api/logout", json={})
         self.assertEqual(self.owner.get(url).status_code, 404)
+
+    def test_preview_save_is_scoped_and_changed_edits_do_not_reuse_it(self):
+        edit = dict(**self.select_source(), start=.1, end=1.6, title="First", caption="Coffee?",
+                    request_id="f"*32)
+        preview = self.owner.post("/api/preview", json=edit)
+        self.assertEqual(preview.status_code, 200)
+        key = server.preview_key(self.owner.get("/api/gallery").json()["draft_owner"], server.Edit(**edit))
+        staged = server._previews[key][2]["artifact_id"]
+        self.assertEqual(self.owner.get("/g/"+staged).status_code, 404)
+        self.assertNotEqual(server.preview_key("other", server.Edit(**edit)), key)
+        self.assertNotEqual(server.preview_key(key[1], server.Edit(**dict(edit, caption="Tea?"))), key)
+        with patch.object(reels, "make_plan", side_effect=AssertionError("unexpected second render")):
+            saved = self.owner.post("/api/render", json=dict(edit, shared=True, save_as_new=True))
+        self.assertEqual(saved.json()["id"], staged)
+        self.assertNotIn(key, server._previews)
+        self.assertEqual(self.guest.get("/g/"+staged).content, preview.content)
+        self.assertEqual(self.owner.post("/api/remix/"+staged, json={}).json()["caption"], "Coffee?")
+        changed = dict(edit, request_id="c"*32)
+        self.assertEqual(self.owner.post("/api/preview", json=changed).status_code, 200)
+        saved = self.owner.post("/api/render", json=dict(changed, caption="Tea?")).json()["id"]
+        self.assertNotEqual(self.owner.get("/g/"+saved).content, preview.content)
 
     def test_private_copy_belongs_to_recipient_and_retains_editable_timing(self):
         pick=self.select_source()

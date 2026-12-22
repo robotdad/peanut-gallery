@@ -197,9 +197,9 @@ function gifChat(root,draft,run=false){
     resetSave()
     request=uuid()
   }
-  function payload({source,cut,title}){
+  function payload({source,cut,title,request:takeRequest}){
     return {...cut,kind:source.kind,source:source.source,track:source.track||null,
-      title,request_id:request,parent:original?.id}
+      title,request_id:takeRequest||request,parent:original?.id}
   }
   let turnTrace=null
   function reportPreview(outcome){
@@ -208,11 +208,12 @@ function gifChat(root,draft,run=false){
   }
   async function render(take,answer){
     status("Rendering the loop…")
-    const response=await api("preview",payload(take),true)
-    const blob=await response.blob()
-    if(!alive())return
     const words=take.cut.caption||take.cut.lines.map(l=>l.text).join(" ")
     const title=original?take.title:(words||take.label).slice(0,70)
+    const preview={...take,title,request:uuid()}
+    const response=await api("preview",payload(preview),true)
+    const blob=await response.blob()
+    if(!alive())return
     if(original&&take.source.source!==takes[0].source.source)draft.separate=true
     const previous=latest()
     if(previous?.blob?.size===blob.size){
@@ -224,7 +225,7 @@ function gifChat(root,draft,run=false){
       }
     }
     if(!alive())return
-    takes.push({...take,blob,title})
+    takes.push({...preview,blob})
     if(takes.length>7)takes.splice(1,1)
     draft.suggestions=null
     display()

@@ -124,6 +124,7 @@ def setup():
 def maintenance():
     with reels.work:
         reels.expire()
+        prune_previews()
         if WORKSTATION:
             file_clipboard.clean(DATA / "clipboard")
 
@@ -915,13 +916,65 @@ class Edit(Selection, versions.Cut):
     candidate: str | None = Field(None, pattern="^candidate_[a-f0-9]{32}$")
 
 
+# Staged outputs are private, outside the gallery and startup receipt scan.
+# All access is serialized by reels.work. Keep multiple takes for undo.
+_previews = {}
+
+
+def preview_key(uid, data):
+    return (DATA, uid, data.model_dump_json(exclude={
+        "shared", "mine_only", "save_as_new", "hide_parent"
+    }))
+
+
+def prune_previews():
+    cutoff = time.monotonic() - 3600
+    size = 0
+    for index, key in enumerate(reversed(list(_previews))):
+        created, folder, receipt = _previews[key]
+        size += receipt["bytes"]
+        if created < cutoff or size > 512 * 1024**2 or index >= 32:
+            del _previews[key]
+            folder.cleanup()
+
+
 @app.post("/api/preview")
 def preview(data: Edit, user: User):
-    with reels.work, tempfile.TemporaryDirectory(dir=DATA) as temp:
-        tool = reels.library(user["uid"], data.kind, temp)
-        result = tool.preview(reels.make_plan(tool, data))
-        return Response(Path(result["artifact"]).read_bytes(), media_type="image/gif",
+    with reels.work:
+        folder = tempfile.TemporaryDirectory(dir=DATA, prefix=".preview-")
+        try:
+            tool = reels.library(user["uid"], data.kind, folder.name)
+            result = tool.render(reels.make_plan(tool, data))
+            body = Path(result["artifact"]).read_bytes()
+        except Exception:
+            folder.cleanup()
+            raise
+        key = preview_key(user["uid"], data)
+        previous = _previews.pop(key, None)
+        if previous:
+            previous[1].cleanup()
+        _previews[key] = (time.monotonic(), folder, result)
+        prune_previews()
+        return Response(body, media_type="image/gif",
                         headers={"X-Captions": result["plan"]["caption_status"]})
+
+
+def save_output(uid, data):
+    staged = _previews.pop(preview_key(uid, data), None)
+    if staged:
+        _, folder, receipt = staged
+        with folder:
+            artifact = Path(receipt["artifact"])
+            if artifact.is_file() and artifact.stat().st_size == receipt["bytes"]:
+                # Publish the exact bytes and their editable receipt together.
+                output = reels.library(uid, "archive").output
+                dest = output / receipt["artifact_id"]
+                receipt.update(artifact=str(dest / artifact.name), receipt=str(dest / "receipt.json"))
+                (artifact.parent / "receipt.json").write_text(json.dumps(receipt), encoding="utf8")
+                artifact.parent.rename(dest)
+                return receipt
+    tool = reels.library(uid, data.kind)
+    return tool.render(reels.make_plan(tool, data))
 
 
 @app.post("/api/render")
@@ -958,8 +1011,7 @@ def render(data: Edit, user: User):
                     if not status["archived"]:
                         own = row is None or row["uid"] == uid
                         data.hide_parent = "gallery" if own and status["manage"] else "me"
-        tool = reels.library(uid, data.kind)
-        receipt = tool.render(reels.make_plan(tool, data))
+        receipt = save_output(uid, data)
         if data.kind == "gif" or (data.kind == "youtube" and data.surface_plan):
             (Path(receipt["plan"]["source"]["path"]).parent / "saved-source").touch()
         key = receipt["artifact_id"]
