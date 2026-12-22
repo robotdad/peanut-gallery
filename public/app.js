@@ -91,6 +91,7 @@ function snapshot(entry){
 }
 function restoreEntry({draft,phase,preview}){
   if(preview)draft.recover=preview
+  if(phase==="Opening")phase="Ready"
   if(phase==="Cooking"&&draft.last)draft.interrupted=true
   drafts.set(draft.id,{draft,phase:draft.interrupted?"Interrupted":phase})
 }
@@ -175,14 +176,14 @@ async function restoreDrafts(owner){
     const present=new Set(rows.map(row=>row.id))
     for(const {id,revision,snapshot:record} of rows){
       const existing=drafts.get(id)
-      if(id in sync.pending||existing?.phase==="Cooking"||existing?.root?.isConnected)continue
+      if(id in sync.pending||["Cooking","Opening"].includes(existing?.phase)||existing?.root?.isConnected)continue
       if(existing&&sync.versions[id]===revision)continue
       existing?.dispose?.()
       restoreEntry(record)
       sync.versions[id]=revision
     }
     for(const [id,entry] of drafts){
-      if(!present.has(id)&&!(id in sync.pending)&&sync.versions[id]&&!entry.root?.isConnected&&entry.phase!=="Cooking"){
+      if(!present.has(id)&&!(id in sync.pending)&&sync.versions[id]&&!entry.root?.isConnected&&!["Cooking","Opening"].includes(entry.phase)){
         entry.dispose?.()
         drafts.delete(id)
       }
@@ -316,7 +317,7 @@ async function refresh(){
 
 // On phones, use the preview bytes for the share sheet. Calling share() after
 // waiting for a second network request can lose the original tap on Safari.
-const canSend=!!(navigator.share && navigator.canShare)
+const canSend=typeof navigator.share==="function"
 const canCopy=!!(navigator.clipboard?.write && window.ClipboardItem?.supports?.("image/gif"))
 const prepared=new Map()
 // Keep a bounded history for quick reversals without holding the whole gallery.
@@ -386,7 +387,9 @@ const previews=(canSend||canCopy)&&window.IntersectionObserver?new IntersectionO
 
 
 const copyHelp="Nothing was copied. "+(canSend?"Tap Send GIF to choose a messaging app.":"Download the GIF, then attach it to your message.")
-const sendHelp="Download the GIF, then open your conversation and attach it from Downloads."
+// Chromium can report canShare=true before its platform file-size check.
+const largeShare=file=>file?.size>50*1024*1024
+const sendHelp="This browser doesn’t offer sharing here. Download the GIF to attach it."
 function bindTransfer(root,i,ready){
   const copy=root.querySelector(".copy")
   const transfer=root.querySelector(".transfer")
@@ -400,39 +403,53 @@ function bindTransfer(root,i,ready){
       $("#transferHint").hidden=false
     }
   }
+  const smaller=root===inside?root.querySelector(".sendSmaller"):null
+  let compact
+  function refused(reason,file){
+    if(!active())return
+    const size=(file.size/1e6).toFixed(1)
+    if(compact===file)return hint(reason+" Download the GIF to attach it.")
+    const text=reason+" Try a smaller copy instead of the "+size+" MB original, or download it to attach."
+    if(root!==inside)focusGif(i,text,file)
+    else hint(text)
+    inside.querySelector(".sendSmaller").hidden=false
+    inside.querySelector(".moreActions").open=true
+  }
+  async function shareFile(file,existing){
+    if(!active())return
+    const payload={files:[file]}
+    try{
+      if(navigator.canShare&&!navigator.canShare(payload))
+        return refused("Your browser can’t share this file.",file)
+      await navigator.share(payload)
+    }catch(e){
+      if(e.name==="AbortError")return
+      if(e.name==="InvalidStateError")return hint("Close the other share window and try again.")
+      if(largeShare(file))return refused("This GIF may be too large to send.",file)
+      if(!existing&&e.name==="NotAllowedError")return hint("Your GIF is ready. Tap Send GIF to choose an app.",file)
+      refused(e.name==="NotAllowedError"?"Your browser blocked sharing this GIF.":"Couldn’t open the share menu.",file)
+    }
+  }
+  if(smaller)act(smaller,async()=>{
+    if(!compact){
+      hint("Making a smaller copy. Your original stays as it is.")
+      const response=await fetch("/g/"+i.id+"/small")
+      if(!response.ok||response.headers.get("Content-Type")?.split(";")[0]!=="image/gif")
+        return hint("Couldn’t make a smaller copy. Try again or download the original.")
+      compact=new File([await response.blob()],fileTitle(i)+".gif",{type:"image/gif"})
+      if(!active())return
+      smaller.textContent="Send smaller GIF…"
+      hint("Smaller GIF ready. Tap Send smaller GIF to choose an app.")
+      if(!navigator.userActivation?.isActive)return
+    }
+    await shareFile(compact,true)
+  })
   if(send)act(send,async()=>{
     if(state.file_copy&&root!==inside)return focusGif(i)
     if(!canSend)return hint(sendHelp)
     const existing=ready||prepared.get(i.id)?.file
     const file=existing||await gifFile(i)
-    if(!active())return
-    const payload={files:[file]}
-    try{
-      if(!navigator.canShare(payload))return hint(sendHelp)
-      const picker=navigator.share(payload)
-      const feedback=root===inside?$("#transferHint"):null
-      const prior=feedback?.textContent, hidden=feedback?.hidden
-      if(feedback){
-        feedback.hidden=false
-        feedback.textContent="Choose an app to send your GIF, or "
-        const fallback=document.createElement("a")
-        fallback.href="/g/"+i.id+"?download=true"
-        fallback.download=fileTitle(i)+".gif"
-        fallback.textContent="download it to attach yourself"
-        feedback.append(fallback,".")
-      }
-      try{await picker}
-      finally{
-        if(feedback&&active()){
-          feedback.textContent=prior
-          feedback.hidden=hidden
-        }
-      }
-    }catch(e){
-      if(e.name==="AbortError")return
-      if(!existing && e.name==="NotAllowedError")return hint("Your GIF is ready. Tap Send GIF to choose an app.",file)
-      hint(sendHelp)
-    }
+    await shareFile(file,existing)
   })
   const saveVideo=root.querySelector(".saveVideo")
   if(saveVideo)act(saveVideo,async()=>{
@@ -649,6 +666,7 @@ function focusGif(i,hint="",ready){
     (i.protected?" · Kept in Favorites":i.hidden?" · Hidden":"")+'</p>'+
     (!hint&&!canSend&&!state.file_copy?'<small>To text this GIF, download it and attach it to your message.</small>':"")+
     '<p id="transferHint" role="status" '+(hint?"":"hidden")+'>'+esc(hint)+'</p>'+
+    (canSend?'<button '+(largeShare(file)?"":"hidden")+' class="secondary sendSmaller" id="sendSmaller">Send a smaller copy…</button>':"")+
     '<div class="transfer">'+primary+'<button id="remix" class="secondary">'+icon("edit")+'Edit GIF</button></div>'+
     '<button class="secondary" id="backToGallery">Back to gallery</button>'+
     (i.mine&&!state.workstation?'<button class="secondary" id="sendCopy">Send a copy…</button><div id="copyRecipients" hidden></div>':"")+
@@ -891,10 +909,10 @@ function bindSaving(original,draft,commit){
   reset()
   return reset
 }
-async function saveGif(payload,preview){
+async function saveGif(payload,preview,stay=false){
   const current=view
   const result=await api("render",payload)
-  if(view===current){
+  if(!stay&&view===current){
     tab="mine";$("#search").value="";$("#sort").value="new"
   }
   let ready
@@ -910,6 +928,7 @@ async function saveGif(payload,preview){
     }
     draw(result.id)
   }else await refresh()
+  if(stay)return result.item||state.items.find(i=>i.id===result.id)
   if(view===current){
     const saved=state.items.find(i=>i.id===result.id)
     if(saved)focusGif(saved,state.workstation?"GIF saved.":saved.shared?"Saved to the family gallery.":"Saved. Only you can see this GIF in the gallery.",ready)

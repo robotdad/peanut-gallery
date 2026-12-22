@@ -36,6 +36,7 @@ async function phoneChecks(browser,errors){
     Object.defineProperties(navigator,{
       canShare:{value:({files})=>!window.refuse && files.length===1 && files[0] instanceof File},
       share:{value:async payload=>{
+        if(window.blockShare)throw new DOMException("denied","NotAllowedError")
         if(window.cancelShare)throw new DOMException("cancelled","AbortError")
         const active=navigator.userActivation.isActive
         window.transfers.push({active,keys:Object.keys(payload),...await inspect(payload.files[0])})
@@ -72,6 +73,15 @@ async function phoneChecks(browser,errors){
   await reaction.locator(".send").tap()
   await p.waitForSelector("#transferHint")
   assert.match(await p.innerText("#transferHint"),/attach/)
+  await p.evaluate(()=>{window.cancelShare=false;window.refuse=false;window.blockShare=true})
+  await p.tap(".focus .send")
+  await p.getByText(/blocked sharing this GIF/).waitFor()
+  await p.evaluate(()=>window.blockShare=false)
+  await p.tap("#sendSmaller")
+  await p.waitForFunction(()=>window.transfers.length===3||document.querySelector("#sendSmaller").textContent==="Send smaller GIF…"&&!document.querySelector("#sendSmaller").disabled)
+  if(await p.evaluate(()=>window.transfers.length===2))await p.tap("#sendSmaller")
+  await p.waitForFunction(()=>window.transfers.length===3)
+  assert.equal(await p.evaluate(()=>window.transfers[2].type),"image/gif")
   await p.evaluate(()=>window.denyCopy=true)
   await p.tap(".focus .copy")
   await p.getByText(/Nothing was copied/).waitFor()
@@ -371,6 +381,31 @@ async function run(){
       await p.click("#hide")
       await p.waitForSelector(".empty")
       assert.deepEqual(errors,[])
+      await p.setViewportSize({width:390,height:844})
+      const ready=["First line","Second line"].map((quote,i)=>({
+        title:"Test reel",label:"Test reel",scene:quote,captions:[],quote,
+        start:i*.5,end:1+i*.5,kind:"Movies",source
+      }))
+      await p.route("**/api/chat",route=>route.fulfill({json:{reply:"Two cuts.",matches:{ready,leads:[],missing:[]}}}))
+      await p.click("[data-tab=mine]")
+      await p.fill("#search","Both cuts please")
+      await p.press("#search","Enter")
+      await p.waitForSelector("#save")
+      assert.ok(await p.isChecked("#keepEditing"))
+      await p.click("#save")
+      await p.click("#savePrivate")
+      await p.waitForSelector("#savedTake")
+      assert.ok(await p.isEnabled("#idea"))
+      assert.equal(await p.isVisible("#save"),false)
+      await p.locator(".pitchChoice").nth(1).click()
+      await p.waitForSelector("#save")
+      assert.equal(await p.getAttribute("#sample","alt"),"Second line")
+      await p.uncheck("#keepEditing")
+      await p.click("#save")
+      await p.click("#savePrivate")
+      await p.waitForSelector(".big")
+      await p.click("#backToGallery")
+      for(const pick of ready)await p.getByRole("button",{name:"Open "+pick.quote,exact:true}).waitFor()
       console.log("Workstation checks passed",temp)
       return
     }
@@ -524,9 +559,33 @@ async function run(){
       data:{name:"Mango",password:"sample account"}})
     assert.ok(login.ok())
     await phone.goto(root)
+    const sent=[]
+    await phone.route("**/api/chat/*",route=>{
+      sent.push(route.request().postDataJSON())
+      return route.fulfill({json:{reply:"Received the trim request."}})
+    })
+    let releasePreview
+    const holdPreview=new Promise(resolve=>{releasePreview=resolve})
+    await phone.route("**/api/preview",async route=>{
+      await holdPreview
+      await route.continue()
+    })
+    const restoring=phone.waitForRequest(r=>r.url().endsWith("/api/preview"))
     await phone.click("#resumeDrafts")
+    await restoring
+    try{
+      assert.equal(await phone.inputValue("#instruction"),"Make it snappier")
+      assert.ok(await phone.isEditable("#instruction"),"A restoring draft must accept input")
+      await phone.fill("#instruction","Trim half a second off the end")
+      await phone.tap("#revise")
+      await phone.getByText("Up next in this draft").waitFor()
+      assert.equal(sent.length,0)
+    }finally{releasePreview()}
     await phone.waitForSelector('#sample[src^="blob:"]')
-    assert.equal(await phone.inputValue("#instruction"),"Make it snappier")
+    await phone.getByText("Received the trim request.").waitFor()
+    assert.equal(sent.length,1)
+    assert.equal(sent[0].query,"Trim half a second off the end")
+    assert.equal(sent[0].cut.caption,"NO FRIES FOR YOU")
     assert.equal((await (await q.request.get(root+"/api/drafts")).json()).length,0)
     await phone.context().close()
     await p.fill("#instruction","")

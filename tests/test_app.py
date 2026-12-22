@@ -66,6 +66,12 @@ class Troop(unittest.TestCase):
         self.assertNotIn(str(self.root), response.text)
         return dict(source=response.json()["items"][0]["id"], kind="Movies")
 
+    def test_share_caption_uses_display_size(self):
+        text = "Keep the caption inside the frame"
+        wide = dict(width=2880, height=2160, sample_aspect_ratio="4:3")
+        self.assertEqual(reels.caption_overlay(wide, text, "bottom", 1280),
+                         reels.caption_overlay(dict(width=1280, height=720), text, "bottom", 1280))
+
     def test_catalog_caption_render_and_isolation(self):
         original = self.clip.read_bytes()
         pick = self.select_source()
@@ -93,6 +99,9 @@ class Troop(unittest.TestCase):
         with Image.open(next(self.root.glob("people/*/exports/*/*.gif"))) as gif:
             self.assertEqual(gif.size, (320, 240))
             self.assertGreater(gif.n_frames, 8)
+            receipt = json.loads(next(self.root.glob("people/*/exports/*/receipt.json")).read_text())
+            self.assertEqual(receipt["plan"]["profile"], "share")
+            self.assertEqual(float(receipt["frame_rate"]), 15)
             first = gif.convert("RGB")
             gif.seek(6)
             self.assertTrue(ImageChops.difference(first, gif.convert("RGB")).getbbox())
@@ -801,6 +810,9 @@ class Troop(unittest.TestCase):
         edit = dict(**media, start=0, end=1, title="Secret word", surface_plan=tracked.id,
                     request_id="f"*32, shared=True)
         key = self.owner.post("/api/render", json=edit).json()["id"]
+        receipt = tool.artifact(key)
+        self.assertEqual(receipt["plan"]["profile"], "editing")
+        self.assertEqual(float(receipt["frame_rate"]), 12)
         expired = time.time() - reels.WEEK - 1
         os.utime(clip, (expired, expired))
         reels.expire()

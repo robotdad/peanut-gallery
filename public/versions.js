@@ -45,7 +45,9 @@ function gifChat(root,draft,run=false){
     '<div class="writeMessage">'+
     '<textarea rows="2" maxlength="600" enterkeyhint="send" aria-label="Message Peanut Gallery" id="'+(original?"instruction":"idea")+'"></textarea>'+
     '<button class="primary" aria-label="Send message" id="'+(original?"revise":"pitch")+'">'+icon("send")+'</button></div>'+
-    '<div id="keepTake" hidden>'+saveOptions()+'</div>'+
+    '<div id="keepTake" hidden>'+saveOptions()+
+    '<label class="continueLabel"><input type="checkbox" id="keepEditing">Keep working here after saving</label></div>'+
+    '<small id="savedTake" role="status" hidden></small>'+
     (!original?'<details class="sourceOptions"><summary>Choose a clip yourself</summary><button id="findTitle">Find a title</button><button id="attachClip">Use a video link</button></details>':'')+
     '</div>'
   const input=root.querySelector("textarea"), send=$(".writeMessage button"), feed=$(".chatFeed")
@@ -127,12 +129,18 @@ function gifChat(root,draft,run=false){
   function sendNext(){
     if(!busy&&alive()&&pending.length)submit(pending.shift())
   }
+  const stay=$("#keepEditing"), savedTake=$("#savedTake")
+  stay.onchange=()=>{draft.keepEditing=stay.checked;storeDrafts(draft.id)}
   function controls(){
     for(const el of root.querySelectorAll("input,button,textarea")){
       if(el!==input&&el!==send)el.disabled=busy
     }
 
-    $("#keepTake").hidden=busy||pending.length>0||!latest()?.blob||!!input.value.trim()
+    const hideSave=busy||pending.length>0||!latest()?.blob||!!input.value.trim()
+    $("#keepTake").hidden=hideSave||!!latest()?.saved
+    savedTake.hidden=hideSave||!latest()?.saved
+    savedTake.textContent=latest()?.saved||""
+    stay.checked=draft.keepEditing??(draft.results?.ready?.length>1)
     $("#manual").hidden=!latest()
     undo.hidden=takes.length<2
     kept.hidden=!draft.kept||latest()===draft.kept
@@ -146,7 +154,11 @@ function gifChat(root,draft,run=false){
     busy=true
     takingNotes=allowFollowups
     let finished=false
-    entry.phase="Cooking"
+    // A reopened draft can already contain a waiting note from another device.
+    // Only auto-send notes queued here while the preview was opening.
+    const opening=!!draft.recover&&!persist
+    const autoSend=allowFollowups&&(!opening||!pending.length)
+    entry.phase=opening?"Opening":"Cooking"
     updateDraftList()
     controls()
     const wait=setTimeout(()=>{
@@ -170,13 +182,13 @@ function gifChat(root,draft,run=false){
       busy=false
       takingNotes=false
       if(alive()){
-        if(entry.phase==="Cooking")entry.phase=latest()?.blob?"Ready":"Your turn"
+        if(entry.phase==="Cooking"||entry.phase==="Opening")entry.phase=latest()?.blob?"Ready":"Your turn"
         updateDraftList()
         if(persist)storeDrafts(draft.id)
         status("")
         controls()
         bottom()
-        if(finished&&allowFollowups&&pending.length)sendNext()
+        if(finished&&autoSend&&pending.length)sendNext()
         else if(root.isConnected&&matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true})
       }
     }
@@ -252,7 +264,7 @@ function gifChat(root,draft,run=false){
     showPitches(cards,data,pick=>work(async()=>{
       if(pick)say(pick.caption||pick.label||pick.title,true)
       await choose(pick)
-    }))
+    },null,true))
   }
   async function choose(pick,answer=""){
     draft.choice=pick
@@ -364,7 +376,7 @@ function gifChat(root,draft,run=false){
         turnTrace=result.trace_id
         try{
           if(result.matches)return await present(result.matches,result.reply)
-          await render({...take,cut:result.cut},result.reply||"")
+          await render({...take,saved:null,cut:result.cut},result.reply||"")
           if(alive()&&!draft.results?.creative)list.replaceChildren()
         }catch(error){reportPreview("preview_error");throw error}
         finally{turnTrace=null}
@@ -390,8 +402,15 @@ function gifChat(root,draft,run=false){
   act(undo,()=>{reply.replaceChildren();back();controls();bottom()})
   const resetSave=bindSaving(original,draft,options=>work(async()=>{
     status("Saving your GIF…")
-    await saveGif({...payload(latest()),...options},latest())
-    forgetDraft(draft.id)
+    const take=latest(), keep=stay.checked
+    const saved=await saveGif({...payload(take),...options},take,keep)
+    if(!keep)return forgetDraft(draft.id)
+    if(!alive())return
+    take.saved=saved?.shared?"Saved to Family.":"Saved to Mine."
+    if(state.workstation&&!saved?.mine_only)take.saved="Saved to All GIFs."
+    draft.separate=true
+    resetSave()
+    if(draft.results)options(draft.results)
   }))
   act($("#manual"),()=>{
     const {cut,source,blob,title}=latest()
@@ -427,25 +446,24 @@ function gifChat(root,draft,run=false){
       await render(take)
       delete draft.recover
       showInterrupted()
-    },null,false,false)
+    },null,true,false)
   }
   if(draft.interrupted){
     showInterrupted()
   }
   if(original&&!latest())return work(async()=>{
     status("Opening the original…")
-    input.disabled=!service
     const source=await api("remix/"+original.id,{})
     if(!alive())return
     if(!service)return edit(source.kind,source.source,original.title,source,original)
     const {start,end,caption,position,lines,subtitles,surface_plan}=source
     takes.push({cut:{start,end,caption,position,lines,subtitles,surface_plan},source,title:nextTitle(original.title),label:original.title})
     display()
-  })
+  },null,true)
   if(draft.pending){
     const pick=draft.pending
     draft.pending=null
-    return work(()=>choose(pick))
+    return work(()=>choose(pick),null,true)
   }
   if(run&&service)send.click()
   else if(root.isConnected&&matchMedia("(pointer:fine)").matches)input.focus()

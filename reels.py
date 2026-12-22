@@ -562,14 +562,20 @@ def suggest(tool, user, request):
     return {"finding": result["id"], "hits": candidates, "hint": hint}
 
 
-def caption_overlay(source, text, position):
+def caption_overlay(source, text, position, max_width):
     try:
         aspect = float(Fraction(source.get("sample_aspect_ratio", "1:1").replace(":", "/")))
     except (ValueError, ZeroDivisionError):
         aspect = 1
-    width = max(1, source["width"] * aspect)
-    height = source["height"]
+    # Outtake draws captions in output pixels, after correcting aspect and scaling.
+    width = max(1, round(source["width"] * aspect))
+    scale = min(1, max_width / width)
+    width = max(2, int(width * scale) // 2 * 2)
+    height = max(2, int(source["height"] * scale) // 2 * 2)
+    fallback = None
     for size in range(int(min(256, max(12, height * .098), width / 12)), 9, -1):
+        if fallback and size < fallback["size"] * .96:
+            return fallback
         font = ImageFont.load_default(size=size)
         lines = []
         for paragraph in text.splitlines():
@@ -585,8 +591,15 @@ def caption_overlay(source, text, position):
         ratio = len(lines) * (size + 7) / height
         if ratio <= .52 and len(lines) <= 4 and all(font.getlength(v) <= width * .91 for v in lines):
             y = {"top": .05, "middle": (1 - ratio) / 2, "bottom": .96 - ratio}
-            return {"text": "\n".join(lines), "size": size, "outline_width": min(12, max(1, size//12)),
-                    "y": y[position]}
+            overlay = {"text": "\n".join(lines), "size": size,
+                       "outline_width": min(12, max(1, size//12)), "y": y[position]}
+            # Try a slightly smaller font before stranding one word on a third line.
+            if len(lines) > 2 and len(lines[-1].split()) == 1 and len(text.splitlines()) == 1:
+                fallback = fallback or overlay
+                continue
+            return overlay
+    if fallback:
+        return fallback
     raise HTTPException(422, "That caption won't fit. Shorten it or break up long words.")
 
 
@@ -613,37 +626,40 @@ def make_plan(tool, edit):
         raise HTTPException(422, "Start the cut before the end of the video.")
     values = dict(start=edit.start, end=end, title=edit.title, overlay=None,
                   captions_enabled=False)
+    profile = "editing" if edit.surface_plan else "share"
     if edit.finding and edit.candidate:
         finding = tool.get_finding(edit.finding)
         if not any(c["id"] == edit.candidate and c["source_id"] == edit.source
                    for c in finding["candidates"]):
             raise HTTPException(400, "Pick a proposal from this video.")
-        base = tool.select(edit.finding, edit.candidate, format="gif", profile="editing")
+        base = tool.select(edit.finding, edit.candidate, format="gif", profile=profile)
         plan = tool.revise(base, values)
     else:
-        plan = tool.plan(source["path"], format="gif", profile="editing", **values)
+        plan = tool.plan(source["path"], format="gif", profile=profile, **values)
     if edit.subtitles:
         plan = tool.import_captions(plan, track=edit.track)
         if plan.caption_status == "needs_selection":
             raise HTTPException(422, "Choose the subtitle track for this clip.")
     # Use the inspected pixel aspect ratio, including anamorphic DVD sources.
     shape = plan.source.model_dump()
+    max_width = plan.max_width or tool.output_profiles()[profile]["max_width"]
     changes = {}
     if edit.surface_plan:
         surface = tool.get_plan(edit.surface_plan).surface_text
         if not surface or surface.source_sha256 != plan.source.sha256:
             raise HTTPException(422, "That moving word belongs to another clip.")
         changes["surface_text"] = surface
-    with av.open(source["path"], options={"protocol_whitelist": "file", "format_whitelist": FORMATS}) as video:
-        rate = video.streams.video[0].average_rate
-    if rate:
-        changes["fps"] = min(60, max(1, round(rate)))
+        # Keep tracked lettering sharp and synchronized with the source.
+        with av.open(source["path"], options={"protocol_whitelist": "file", "format_whitelist": FORMATS}) as video:
+            rate = video.streams.video[0].average_rate
+        if rate:
+            changes["fps"] = min(60, max(1, round(rate)))
     if edit.caption:
-        changes["overlay"] = caption_overlay(shape, edit.caption, edit.position)
+        changes["overlay"] = caption_overlay(shape, edit.caption, edit.position, max_width)
     if edit.lines:
         changes["cues"] = [dict(id=f"cue_line{i}", start=edit.start + line.start,
                                 end=min(end, edit.start + line.end),
-                                **caption_overlay(shape, line.text, edit.position))
+                                **caption_overlay(shape, line.text, edit.position, max_width))
                            for i, line in enumerate(edit.lines)]
     elif edit.subtitles and plan.cues:
         # Retain original times, IDs and evidence, wrapping each line for the GIF.
@@ -652,7 +668,7 @@ def make_plan(tool, edit):
             entry = cue.model_dump()
             if cue.origin == "caption" and cue.text.strip():
                 position = "top" if edit.caption and edit.position == "bottom" else "bottom"
-                entry.update(caption_overlay(shape, cue.text, position))
+                entry.update(caption_overlay(shape, cue.text, position, max_width))
             cues.append(entry)
         changes["cues"] = cues
     return tool.revise(plan, changes) if changes else plan
