@@ -187,7 +187,15 @@ async function run(){
         const body=route.request().postDataJSON()
         assert.equal(body.query,"no christians either")
         assert.deepEqual(body.history,[])
-        await route.fulfill({json:{reply:"I found the actual dialogue in Test reel.",matches:{
+        await route.fulfill({json:{reply:[
+          "### *Test reel*",
+          "1. **Coffee** first",
+          "2. Wait for `the look`",
+          "",
+          "> [Source](https://example.test/clip)",
+          "",
+          "<img src=x onerror=alert(1)> [unsafe](javascript:alert(1)) ![pic](https://example.test/pic)"
+        ].join("\n"),matches:{
           ready:[{title:"Test reel",label:"Test reel",scene:"Verified dialogue",captions:[],
             quote:"Coffee, please",start:.25,end:1.75,kind:"Movies",source}],
           missing:[],leads:[],indexed:1}}})
@@ -197,7 +205,14 @@ async function run(){
       await p.waitForSelector('#sample[src^="blob:"]')
       assert.equal(await p.locator("dialog[open]").count(),0)
       assert.equal(await p.locator(".chatLine").count(),2)
-      assert.equal(await p.innerText("#messages"),"no christians either\nI found the actual dialogue in Test reel.")
+      const answer=p.locator(".chatLine:not(.me)")
+      assert.equal(await answer.locator("h3 em").innerText(),"Test reel")
+      assert.equal(await answer.locator("ol li").count(),2)
+      assert.equal(await answer.locator("strong").innerText(),"Coffee")
+      assert.equal(await answer.locator("code").innerText(),"the look")
+      assert.equal(await answer.locator("blockquote a").getAttribute("href"),"https://example.test/clip")
+      assert.equal(await answer.locator('img,script,[onerror],a[href^="javascript:"]').count(),0)
+      assert.ok(await answer.evaluate(node=>node.scrollWidth<=node.clientWidth))
       assert.equal(await p.getAttribute("#sample","alt"),"Coffee, please")
       await p.click("#galleryBack")
       await p.fill("#search","")
@@ -230,7 +245,7 @@ async function run(){
       await p.fill("#instruction","Move text to the top")
       assert.equal(await p.isVisible("#save"),false)
       await p.click("#revise")
-      await p.locator("#revise:enabled").waitFor()
+      await p.getByText("Moved the caption.",{exact:true}).waitFor()
       await p.click("#undo")
       assert.match(await p.innerText("#messages"),/Tea/)
       await p.click("#manual")

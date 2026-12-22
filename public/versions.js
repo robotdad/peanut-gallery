@@ -1,5 +1,14 @@
 "use strict"
 
+// Render only assistant replies. Never load images or accept HTML from a message.
+const chatMarkdown=markdownit({html:false,breaks:true}).disable("image")
+chatMarkdown.validateLink=url=>/^https:\/\//i.test(url) && URL.canParse(url)
+chatMarkdown.renderer.rules.link_open=(tokens,index,options,env,renderer)=>{
+  tokens[index].attrSet("target","_blank")
+  tokens[index].attrSet("rel","noopener noreferrer")
+  return renderer.renderToken(tokens,index,options)
+}
+
 function makeVersion(original,draft={original}){
   show("Edit GIF",'<div id="source"></div>',"conversation")
   return gifChat($("#source"),draft)
@@ -65,11 +74,7 @@ function gifChat(root,draft,run=false){
     const msg=document.createElement("div")
     msg.className="chatLine"+(mine?" me":"")
     if(mine)msg.textContent=text
-    else{
-      msg.innerHTML=esc(text).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")
-        .replace(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g,
-          '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    }
+    else msg.innerHTML=chatMarkdown.render(text)
     target.append(msg)
   }
   function say(text,mine=false){
