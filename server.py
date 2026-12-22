@@ -637,7 +637,7 @@ def send_copy(key: str,data: Delivery,user: User):
         row,_=lookup(con,key,user)
         if not row or row["uid"]!=user["uid"]:
             raise HTTPException(403,"Send a GIF from Mine.")
-        recipient=con.execute("SELECT uid FROM users WHERE uid=?",(data.recipient,)).fetchone()
+        recipient=con.execute("SELECT uid,owner FROM users WHERE uid=?",(data.recipient,)).fetchone()
         if not recipient:
             raise HTTPException(404,"That member is unavailable.")
         token=sha(json.dumps([user["uid"],key,data.recipient,data.request_id]))
@@ -670,7 +670,7 @@ def send_copy(key: str,data: Delivery,user: User):
             raise HTTPException(422,"The original footage is needed to send an editable copy.")
         edit=Edit(**{k:v for k,v in opened.items() if k in Edit.model_fields},
                   title=row["title"],request_id=request_id)
-    return render(edit,dict(recipient))
+    return {"id": render(edit,dict(recipient))["id"]}
 
 def idea_provider(user):
     if HOSTED and ideas.WORKER.is_socket():
@@ -923,8 +923,9 @@ _previews = {}
 
 def preview_key(uid, data):
     return (DATA, uid, data.model_dump_json(exclude={
-        "shared", "mine_only", "save_as_new", "hide_parent"
-    }))
+        # Save retries use request_id, but a fresh ID does not change the pixels.
+        "request_id", "shared", "mine_only", "save_as_new", "hide_parent"
+    }), data.request_id)
 
 
 def prune_previews():
@@ -956,11 +957,16 @@ def preview(data: Edit, user: User):
         _previews[key] = (time.monotonic(), folder, result)
         prune_previews()
         return Response(body, media_type="image/gif",
-                        headers={"X-Captions": result["plan"]["caption_status"]})
+                        headers={"X-Captions": result["plan"]["caption_status"],
+                                 "X-Preview-Id": result["artifact_id"]})
 
 
 def save_output(uid, data):
-    staged = _previews.pop(preview_key(uid, data), None)
+    cache_key = preview_key(uid, data)
+    if cache_key not in _previews:
+        # Older tabs and resumed drafts can send a new request ID for the same take.
+        cache_key = next((k for k in reversed(_previews) if k[:-1] == cache_key[:-1]), None)
+    staged = _previews.pop(cache_key, None)
     if staged:
         _, folder, receipt = staged
         with folder:
@@ -972,9 +978,9 @@ def save_output(uid, data):
                 receipt.update(artifact=str(dest / artifact.name), receipt=str(dest / "receipt.json"))
                 (artifact.parent / "receipt.json").write_text(json.dumps(receipt), encoding="utf8")
                 artifact.parent.rename(dest)
-                return receipt
+                return receipt, True
     tool = reels.library(uid, data.kind)
-    return tool.render(reels.make_plan(tool, data))
+    return tool.render(reels.make_plan(tool, data)), False
 
 
 @app.post("/api/render")
@@ -1011,7 +1017,7 @@ def render(data: Edit, user: User):
                     if not status["archived"]:
                         own = row is None or row["uid"] == uid
                         data.hide_parent = "gallery" if own and status["manage"] else "me"
-        receipt = save_output(uid, data)
+        receipt, reused = save_output(uid, data)
         if data.kind == "gif" or (data.kind == "youtube" and data.surface_plan):
             (Path(receipt["plan"]["source"]["path"]).parent / "saved-source").touch()
         key = receipt["artifact_id"]
@@ -1027,7 +1033,17 @@ def render(data: Edit, user: User):
             con.execute("INSERT INTO versions VALUES (?,?,?)", (key, data.parent, json.dumps(settings)))
             if data.hide_parent:
                 shelve(con, data.parent, user, status, True, data.hide_parent)
-        return {"id": key}
+            saved, saved_flags = lookup(con, key, user)
+            item = dict(id=key, title=saved["title"], caption=saved["caption"], mine=True,
+                        shared=bool(saved["shared"]), by=saved["name"], **saved_flags)
+            if WORKSTATION:
+                item["mine_only"] = data.mine_only
+            parent_flags = None
+            if data.parent:
+                item["parent"] = data.parent
+                parent_flags = flags(con, data.parent, row, user)
+        print(json.dumps(dict(event="gif_saved", reused_preview=reused)), flush=True)
+        return {"id": key, "item": item, "parent_flags": parent_flags}
 
 
 @app.get("/brand")

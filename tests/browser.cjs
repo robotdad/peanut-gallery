@@ -89,6 +89,51 @@ async function phoneChecks(browser,errors){
   await p.screenshot({path:dir+"/phone-cards.png"})
   await p.context().close()
 }
+async function scrollChecks(browser,width){
+  const p=await browser.newPage({viewport:{width,height:780}})
+  p.setDefaultTimeout(8000)
+  await p.addInitScript(()=>Object.defineProperties(navigator,{
+    share:{value:async()=>{}},canShare:{value:()=>true}
+  }))
+  await p.route("**/api/gallery",async route=>{
+    const data=await (await route.fetch()).json()
+    data.items=Array.from({length:60},(_,n)=>({...data.items[0],id:"scroll_"+n,title:"Card "+n}))
+    await route.fulfill({json:data})
+  })
+  let firstLoads=0
+  await p.route("**/g/scroll_*",route=>{
+    if(route.request().url().endsWith("/scroll_0"))firstLoads++
+    return route.fulfill({path:temp+"/examples/Reaction.gif",contentType:"image/gif"})
+  })
+  try{
+    await p.goto(root)
+    const loaded=index=>p.waitForFunction(n=>document.querySelectorAll(".tile img")[n]?.classList.contains("loaded"),index)
+    await loaded(0)
+    const first=p.locator(".tile img").first()
+    const src=await first.getAttribute("src")
+    assert.ok(src.startsWith("blob:"))
+    await p.evaluate(()=>scrollTo(0,document.body.scrollHeight))
+    await loaded(59)
+    await p.evaluate(()=>scrollTo(0,0))
+    await loaded(0)
+    assert.equal(firstLoads,1,"Returning to a recent GIF should not fetch it again")
+    assert.equal(await first.getAttribute("src"),src)
+    assert.equal(await p.locator(".tile img:not([src]):visible").count(),0)
+    // Visit enough rows to evict the first animation from the recent list.
+    for(let n=3;n<60;n+=3){
+      await p.locator(".tile").nth(n).evaluate(el=>el.scrollIntoView())
+      await loaded(n)
+    }
+    await p.waitForSelector(".tile canvas",{state:"attached"})
+    assert.equal(await first.getAttribute("src"),null)
+    assert.equal(await p.locator(".tile").first().locator("canvas").count(),1)
+    await p.evaluate(()=>scrollTo(0,0))
+    await loaded(0)
+    assert.equal(await p.locator(".tile").first().locator("canvas").count(),0)
+    assert.equal(firstLoads,2)
+    console.log("Scroll passed",width)
+  }finally{await p.context().close()}
+}
 async function run(){
   const b=await (useWebKit?webkit:chromium).launch()
   const errors=[]
@@ -102,6 +147,7 @@ async function run(){
       await new Promise(r=>setTimeout(r,150))
     }
     if(phones){
+      for(const width of [390,1440])await scrollChecks(b,width)
       await require("./phones.cjs")(b,root,temp)
       return
     }
@@ -395,7 +441,8 @@ async function run(){
     await openOptions(p)
     await p.waitForSelector("#visibility")
     assert.match(await p.innerText("#transferHint"),/Saved. Only you/)
-    const resource=await p.getAttribute(".big","src")
+    const savedPath=async()=>new URL(await p.getAttribute('.focus a[download][href*="?download"]','href'),root).pathname
+    const resource=await savedPath()
     await p.click("#rename")
     assert.equal(await p.inputValue("#gifName"),"Caught! It’s you.")
     await p.fill("#gifName","  ")
@@ -408,7 +455,7 @@ async function run(){
     await p.press("#gifName","Enter")
     await p.getByText("GIF renamed.",{exact:true}).waitFor()
     assert.equal(await p.innerText("#heading"),"Caught!")
-    assert.equal(await p.getAttribute(".big","src"),resource)
+    assert.equal(await savedPath(),resource)
     const q=await b.newPage({viewport:{width:375,height:667},hasTouch:true})
     await q.goto(root)
     await q.click("#account")
@@ -485,17 +532,24 @@ async function run(){
     await p.fill("#instruction","")
     await p.click("#saveNew")
     await p.click("#cancelSave")
+    const saveReads=[]
+    const recordRead=r=>{if(r.method()==="GET")saveReads.push(new URL(r.url()).pathname)}
+    p.on("request",recordRead)
     const saveRequest=p.waitForRequest(r=>r.url().endsWith("/api/render"))
     await p.click("#save")
     const {shared,...savedEdit}=(await saveRequest).postDataJSON()
     assert.deepEqual(savedEdit,(await previewRequest).postDataJSON())
     await p.waitForSelector("#parent")
+    p.off("request",recordRead)
+    assert.match(await p.getAttribute(".big","src"),/^blob:/)
+    assert.ok(!saveReads.includes("/api/gallery")&&!saveReads.includes("/api/drafts"))
+    assert.ok(!saveReads.includes(await savedPath()),"The saved GIF should reuse the preview file")
     assert.match(await p.innerText("#heading"),/Take 2/)
     await p.click("#backToGallery")
     assert.equal(await p.locator("dialog[open]").count(),0)
     await p.locator("article").filter({hasText:"Take 2"}).locator(".tile").click()
     assert.equal(await status(),404)
-    assert.equal((await q.request.get(root+await p.getAttribute(".big","src"))).status(),404)
+    assert.equal((await q.request.get(root+await savedPath())).status(),404)
     await openOptions(p)
     await p.click("#visibility")
     await p.getByText("Added to the family gallery.",{exact:true}).waitFor()
@@ -508,7 +562,7 @@ async function run(){
     await p.click("#savePrivate")
     await p.waitForSelector("#parent,#error:visible,.chatStatus[role=alert]")
     assert.ok(await p.isVisible("#parent"),await p.locator("body").innerText())
-    assert.equal((await q.request.get(root+await p.getAttribute(".big","src"))).status(),404)
+    assert.equal((await q.request.get(root+await savedPath())).status(),404)
     await p.click("#parent")
     await p.click("#remix")
     await p.fill("#instruction",'Caption it "Drive through"')
@@ -517,7 +571,7 @@ async function run(){
     assert.match(await p.innerText("#saveNote"),/Stays shared/)
     await p.click("#save")
     await p.waitForSelector("#parent")
-    assert.equal((await q.request.get(root+await p.getAttribute(".big","src"))).status(),200)
+    assert.equal((await q.request.get(root+await savedPath())).status(),200)
     await q.reload()
     await q.click("[data-tab=family]")
     assert.equal(await q.locator("article").count(),1)

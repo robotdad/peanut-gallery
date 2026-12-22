@@ -319,6 +319,8 @@ async function refresh(){
 const canSend=!!(navigator.share && navigator.canShare)
 const canCopy=!!(navigator.clipboard?.write && window.ClipboardItem?.supports?.("image/gif"))
 const prepared=new Map()
+// Keep a bounded history for quick reversals without holding the whole gallery.
+const recent=new Map()
 const fileTitle=i=>i.title.replace(/[^\p{L}\p{N} _-]+/gu,"").trim().slice(0,80)||"Reaction"
 async function gifFile(i,signal){
   const res=await fetch("/g/"+i.id,{signal})
@@ -327,6 +329,7 @@ async function gifFile(i,signal){
   return new File([await res.blob()],fileTitle(i)+".gif",{type:"image/gif"})
 }
 function release(id){
+  recent.delete(id)
   const entry=prepared.get(id)
   if(!entry)return
   entry.controller.abort()
@@ -338,9 +341,13 @@ const previews=(canSend||canCopy)&&window.IntersectionObserver?new IntersectionO
     const i=img.item
     if(!img.isConnected)continue
     if(!isIntersecting){
-      release(i.id)
-      img.removeAttribute("src")
-    }else if(!prepared.has(i.id)){
+      const entry=prepared.get(i.id)
+      if(entry?.file)recent.set(i.id,img)
+      else if(entry)release(i.id)
+      continue
+    }
+    recent.delete(i.id)
+    if(!prepared.has(i.id)){
       const entry={controller:new AbortController()}
       prepared.set(i.id,entry)
       gifFile(i,entry.controller.signal).then(file=>{
@@ -352,6 +359,28 @@ const previews=(canSend||canCopy)&&window.IntersectionObserver?new IntersectionO
         if(!entry.controller.signal.aborted)img.src="/g/"+i.id
       })
     }
+  }
+  let bytes=0
+  for(const [index,[id,img]] of [...recent].reverse().entries()){
+    bytes+=prepared.get(id).file.size
+    if(index<24&&bytes<=64*1024*1024)continue
+    // Leave a small still in place while an older animation reloads.
+    if(img.naturalWidth&&img.naturalHeight&&!img.still){
+      const still=document.createElement("canvas")
+      const scale=Math.min(1,192/Math.max(img.naturalWidth,img.naturalHeight))
+      still.width=Math.max(1,Math.round(img.naturalWidth*scale))
+      still.height=Math.max(1,Math.round(img.naturalHeight*scale))
+      const ctx=still.getContext("2d")
+      if(ctx){
+        ctx.drawImage(img,0,0,still.width,still.height)
+        still.className="poster"
+        img.still=still
+        img.before(still)
+      }
+    }
+    img.classList.remove("loaded")
+    img.removeAttribute("src")
+    release(id)
   }
 },{rootMargin:"300px 0px"}):null
 
@@ -445,7 +474,7 @@ function bindTransfer(root,i,ready){
     }catch{hint(copyHelp)}
   })
 }
-function draw(){
+function draw(savedId=null){
   if(!state.items || state.workstation===undefined)return
   const shelf=tab==="hidden"||tab==="review"
   $('[data-tab="hidden"]').hidden=!shelf&&!state.items.some(i=>i.hidden)
@@ -466,7 +495,8 @@ function draw(){
   if($("#sort").value==="old") items.reverse()
   const grid=$("#grid")
   previews?.disconnect()
-  const keep=new Set(paused?[]:items.map(i=>i.id))
+  recent.clear()
+  const keep=new Set(paused||!previews?[savedId]:items.map(i=>i.id))
   for(const [id,entry] of prepared)if(!keep.has(id)||!entry.file)release(id)
   $("#random").hidden=!state.workstation||shelf||items.length<2
   $("#random").onclick=()=>focusGif(items[Math.floor(Math.random()*items.length)])
@@ -509,12 +539,18 @@ function draw(){
     bindTransfer(tile,i)
     if(i.example)act(tile.querySelector(".film"),()=>{tab="all";$("#search").value=i.by;draw()})
     const img=tile.querySelector("img")
+    img.onload=()=>{
+      img.still?.remove()
+      img.still=null
+      img.classList.add("loaded")
+    }
+    img.onerror=()=>img.classList.remove("loaded")
     if(previews&&!paused){
       img.item=i
       const current=prepared.get(i.id)
       if(current)img.src=current.url
       previews.observe(img)
-    }else img.src="/g/"+i.id
+    }else img.src=prepared.get(i.id)?.url||"/g/"+i.id
     if(paused){
       const freeze=()=>{
         const cv=document.createElement("canvas")
@@ -605,7 +641,10 @@ function focusGif(i,hint="",ready){
   const download='<a class="btn '+(canSend||state.file_copy?'secondary':'primary')+'" href="/g/'+i.id+'?download=true" download>'+icon("download")+'Download GIF</a>'
   const primary=state.file_copy?copyButton:sendButton||download
   const alternatives=[copyButton,sendButton,download].filter(action=>action!==primary).join("")
-  show(i.title,'<div class="stack"><img class="big" src="/g/'+i.id+'" alt="'+esc(i.title)+'"><p>'+
+  const file=ready||prepared.get(i.id)?.file
+  const localUrl=file?URL.createObjectURL(file):null
+  const imageUrl=localUrl||"/g/"+i.id
+  show(i.title,'<div class="stack"><img class="big" src="'+esc(imageUrl)+'" alt="'+esc(i.title)+'"><p>'+
     (i.example?esc(i.by):state.workstation?(i.mine_only?"Mine only":"Made here"):(i.archived&&i.shared?"Hidden from the family gallery":i.shared?"In the family gallery":"Only you can see this")+" · "+esc(i.by))+
     (i.protected?" · Kept in Favorites":i.hidden?" · Hidden":"")+'</p>'+
     (!hint&&!canSend&&!state.file_copy?'<small>To text this GIF, download it and attach it to your message.</small>':"")+
@@ -644,7 +683,7 @@ function focusGif(i,hint="",ready){
       panel.append(button)
     }
   })
-  const file=ready||prepared.get(i.id)?.file
+  previewURL=localUrl
   bindTransfer(inside,i,file)
   act($("#remix"),()=>makeVersion(i))
   if($("#parent"))act($("#parent"),()=>focusGif(parent))
@@ -852,16 +891,28 @@ function bindSaving(original,draft,commit){
   reset()
   return reset
 }
-async function saveGif(payload){
+async function saveGif(payload,preview){
   const current=view
   const result=await api("render",payload)
   if(view===current){
     tab="mine";$("#search").value="";$("#sort").value="new"
   }
-  await refresh()
+  let ready
+  if(result.item){
+    // A confirmed save includes everything needed to show the result immediately.
+    const parent=state.items.find(i=>i.id===result.item.parent)
+    if(parent&&result.parent_flags)Object.assign(parent,result.parent_flags)
+    state.items=[result.item,...state.items.filter(i=>i.id!==result.id)]
+    if(preview?.blob&&preview.previewId===result.id){
+      ready=new File([preview.blob],fileTitle(result.item)+".gif",{type:"image/gif"})
+      release(result.id)
+      prepared.set(result.id,{file:ready,url:URL.createObjectURL(ready),controller:new AbortController()})
+    }
+    draw(result.id)
+  }else await refresh()
   if(view===current){
     const saved=state.items.find(i=>i.id===result.id)
-    if(saved)focusGif(saved,state.workstation?"GIF saved.":saved.shared?"Saved to the family gallery.":"Saved. Only you can see this GIF in the gallery.")
+    if(saved)focusGif(saved,state.workstation?"GIF saved.":saved.shared?"Saved to the family gallery.":"Saved. Only you can see this GIF in the gallery.",ready)
   }
 }
 async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=null){
@@ -893,7 +944,7 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     (data.tracks.length?'<label class="check"><input type="checkbox" id="subtitles" checked>Include source subtitles</label>':"")+
     '<button id="checkEdit" class="secondary">Preview edit</button>'+saveOptions()+'</div></div>',"wide")
   const current=view
-  let proposal={}, request=uuid(), revision=0, busy=false
+  let proposal={}, request=uuid(), revision=0, busy=false, readyPreview=null
   const range=()=>[seconds($("#start").value),seconds($("#end").value)]
   // Keep dialogue anchored to the footage across trims. Extending the cut
   // restores clipped lines, including any changes to the words.
@@ -1015,11 +1066,12 @@ async function edit(kind,id,label,cut=null,original=null,draft=null,versionBlob=
     controls.forEach(el=>el.disabled=true)
     try{
       if(save){
-        await saveGif(payload)
+        await saveGif(payload,readyPreview)
       }else{
         const result=await api("preview",payload,true)
         const blob=await result.blob()
         if(view!==current||rev!==revision)return
+        readyPreview={blob,previewId:result.headers.get("X-Preview-Id")}
         if(previewURL)URL.revokeObjectURL(previewURL)
         previewURL=URL.createObjectURL(blob)
         const sample=$("#sample")

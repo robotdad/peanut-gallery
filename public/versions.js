@@ -225,7 +225,7 @@ function gifChat(root,draft,run=false){
       }
     }
     if(!alive())return
-    takes.push({...preview,blob})
+    takes.push({...preview,blob,previewId:response.headers.get("X-Preview-Id")})
     if(takes.length>7)takes.splice(1,1)
     draft.suggestions=null
     display()
@@ -390,7 +390,7 @@ function gifChat(root,draft,run=false){
   act(undo,()=>{reply.replaceChildren();back();controls();bottom()})
   const resetSave=bindSaving(original,draft,options=>work(async()=>{
     status("Saving your GIF…")
-    await saveGif({...payload(latest()),...options})
+    await saveGif({...payload(latest()),...options},latest())
     forgetDraft(draft.id)
   }))
   act($("#manual"),()=>{

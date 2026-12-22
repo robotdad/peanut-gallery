@@ -55,6 +55,9 @@ article{min-width:0}
 .tile img,.tile canvas{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
 .tile:hover img,.tile:hover canvas{transform:scale(1.045)}
 .export .tile img,.export .tile canvas{object-fit:contain;background:#211c18}
+.export .tile{position:relative;background:#211c18}
+.export .tile .poster{position:absolute;inset:0}
+.export .tile img:not(.loaded){visibility:hidden}
 .export .tile:hover img,.export .tile:hover canvas{transform:none}
 .icon{width:36px;height:36px;border-radius:50%;padding:0;flex:none}
 .heart:hover{transform:scale(1.07)}

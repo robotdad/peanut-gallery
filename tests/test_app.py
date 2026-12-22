@@ -126,7 +126,9 @@ class Troop(unittest.TestCase):
         self.assertNotEqual(server.preview_key("other", server.Edit(**edit)), key)
         self.assertNotEqual(server.preview_key(key[1], server.Edit(**dict(edit, caption="Tea?"))), key)
         with patch.object(reels, "make_plan", side_effect=AssertionError("unexpected second render")):
-            saved = self.owner.post("/api/render", json=dict(edit, shared=True, save_as_new=True))
+            saved = self.owner.post("/api/render", json=dict(edit, shared=True, save_as_new=True, request_id="b"*32))
+        self.assertEqual(preview.headers["X-Preview-Id"], staged)
+        self.assertEqual(saved.json()["item"], self.owner.get("/api/gallery").json()["items"][0])
         self.assertEqual(saved.json()["id"], staged)
         self.assertNotIn(key, server._previews)
         self.assertEqual(self.guest.get("/g/"+staged).content, preview.content)
