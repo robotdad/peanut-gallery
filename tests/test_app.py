@@ -66,6 +66,19 @@ class Troop(unittest.TestCase):
         self.assertNotIn(str(self.root), response.text)
         return dict(source=response.json()["items"][0]["id"], kind="Movies")
 
+    def test_share_size_planned_before_render(self):
+        profile = reels.Outtake.output_profiles()["share"]
+        self.assertIsNone(reels.share_width(dict(width=1920, height=1080), 1, profile))
+        self.assertIsNone(reels.share_width(dict(width=640, height=480), 5, profile))
+        for width, height, sar, duration in [(1440, 1080, "1:1", 5.62), (720, 480, "4:3", 12),
+                                              (3840, 2160, "1:1", 12)]:
+            shape = dict(width=width, height=height, sample_aspect_ratio=sar)
+            cap = reels.share_width(shape, duration, profile)
+            self.assertGreater(cap, 480)
+            rows = int(height * cap / reels.display_width(shape))
+            frames = int(duration * profile["gif_fps"]) + 2
+            self.assertLess(frames * (cap * rows * 1.51 + 1024) + 4096, reels.SHARE_BYTES)
+
     def test_share_caption_uses_display_size(self):
         text = "Keep the caption inside the frame"
         wide = dict(width=2880, height=2160, sample_aspect_ratio="4:3")

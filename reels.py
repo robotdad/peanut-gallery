@@ -4,6 +4,7 @@ from email import message_from_bytes
 import io
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -562,13 +563,31 @@ def suggest(tool, user, request):
     return {"finding": result["id"], "hits": candidates, "hint": hint}
 
 
-def caption_overlay(source, text, position, max_width):
+SHARE_BYTES = 50 * 1024**2
+
+
+def display_width(source):
     try:
         aspect = float(Fraction(source.get("sample_aspect_ratio", "1:1").replace(":", "/")))
     except (ValueError, ZeroDivisionError):
         aspect = 1
+    return max(1, round(source["width"] * aspect))
+
+
+def share_width(source, duration, profile):
+    # Plan the single original encode. Allow for 12-bit GIF codes, sub-block
+    # lengths, clear codes, palettes and one extra frame at the cut boundary.
+    frames = math.ceil(duration * profile["gif_fps"]) + 1
+    pixels = (SHARE_BYTES - 4096 - frames * 1024) // frames * 100 // 152
+    width = display_width(source)
+    if min(width, profile["max_width"]) ** 2 * source["height"] <= pixels * width:
+        return None
+    return max(160, math.isqrt(pixels * width // source["height"]) // 2 * 2)
+
+
+def caption_overlay(source, text, position, max_width):
     # Outtake draws captions in output pixels, after correcting aspect and scaling.
-    width = max(1, round(source["width"] * aspect))
+    width = display_width(source)
     scale = min(1, max_width / width)
     width = max(2, int(width * scale) // 2 * 2)
     height = max(2, int(source["height"] * scale) // 2 * 2)
@@ -642,8 +661,13 @@ def make_plan(tool, edit):
             raise HTTPException(422, "Choose the subtitle track for this clip.")
     # Use the inspected pixel aspect ratio, including anamorphic DVD sources.
     shape = plan.source.model_dump()
-    max_width = plan.max_width or tool.output_profiles()[profile]["max_width"]
+    defaults = tool.output_profiles()[profile]
+    max_width = defaults["max_width"]
     changes = {}
+    if profile == "share":
+        limit = share_width(shape, end - edit.start, defaults)
+        if limit:
+            max_width = changes["max_width"] = limit
     if edit.surface_plan:
         surface = tool.get_plan(edit.surface_plan).surface_text
         if not surface or surface.source_sha256 != plan.source.sha256:
