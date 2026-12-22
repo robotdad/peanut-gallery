@@ -1,5 +1,6 @@
 """User-scoped tools for Amplifier Agent. Never interpret the user's message."""
 import asyncio
+from copy import deepcopy
 import json
 import uuid
 import difflib
@@ -12,6 +13,9 @@ import scenes
 import versions
 import vision
 from fastapi import HTTPException
+
+
+CUT_EDITS = {"edit_current", "trim_preview", "set_dialogue", "trim_edge"}
 
 
 def reaction_cut(hit):
@@ -35,6 +39,7 @@ class GalleryTools:
         self.room_hits=None
         self.result={}
         self.calls=[]
+        self.pending_edits=[]
         self.edit_recovery=None
         self.last_inspection=None
         self.trace_id=uuid.uuid4().hex
@@ -49,11 +54,11 @@ class GalleryTools:
             value=self._invoke(name,args)
             if name=="inspect_cut":
                 self.last_inspection=value
-            if name in ("edit_current","trim_preview","set_dialogue"):
+            if name in CUT_EDITS:
                 self.edit_recovery=None
             return value
         except Exception as exc:
-            if name in ("edit_current","trim_preview","set_dialogue") and (isinstance(exc,ValidationError) or isinstance(exc,HTTPException) and exc.status_code==422):
+            if name in CUT_EDITS and (isinstance(exc,ValidationError) or isinstance(exc,HTTPException) and exc.status_code==422):
                 self.edit_recovery=tool_error(exc)
             frame=exc.__traceback__
             while frame.tb_next:
@@ -435,10 +440,19 @@ class GalleryTools:
             rate=max(1,min(10,int(40/duration)))
             return dict(preview_seconds=round(duration,3),
                         **reels.excerpt_sheet(source["path"],0,seek=cut.start,duration=duration,fps=rate))
-        if name in ("trim_preview","edit_current","set_dialogue"):
+        if name in CUT_EDITS:
             if not self.data.cut:
                 raise ValueError("No current GIF")
-            if name=="set_dialogue":
+            if name=="trim_edge":
+                current=self.data.cut
+                duration=round(current.end-current.start,3)
+                seconds=args.get("seconds")
+                edge=args.get("edge")
+                if (set(args)!={"edge","seconds"} or edge not in ("start","end")
+                        or type(seconds) not in (int,float) or not 0<round(seconds,3)<duration):
+                    raise HTTPException(422,f"Choose start or end and remove fewer than {duration} seconds, at least 0.001.")
+                change=versions.Change(**{edge+"_shift":seconds if edge=="start" else -seconds})
+            elif name=="set_dialogue":
                 # Only replace words. No shot lookup, shifts or position defaults.
                 if set(args)!={"lines"} or not args["lines"]:
                     raise HTTPException(422,"Supply just the timed lines for the current clip.")
@@ -457,7 +471,7 @@ class GalleryTools:
                     fields.pop("caption")
                 change=versions.Change.model_validate(fields)
             if change.search_adjacent and not change.keep_shot:
-                if change.lines and not change.remove_shot and not change.start_shift and not change.end_shift:
+                if not change.remove_shot and (change.lines or change.start_shift or change.end_shift):
                     change.search_adjacent=None
                 else:
                     raise HTTPException(422, "Use search_adjacent only with keep_shot. For dialogue alone retry with only lines.")
@@ -494,6 +508,9 @@ class GalleryTools:
                 first,last=self.selected_delivery
                 if cut.start>=last or cut.end<=first:
                     raise HTTPException(422,"That window completely misses the selected delivery. Keep its dialogue or choose a different occurrence.")
+            # A correction within this turn must undo the proposed edit, not
+            # pop a previously displayed take from the browser's history.
+            self.pending_edits.append((cut,self.data.cut,deepcopy(self.result)))
             self.data.cut=cut
             if "matches" in self.result:
                 pick=self.result["matches"]["ready"][0]
@@ -504,6 +521,10 @@ class GalleryTools:
                 self.result={"cut":cut.model_dump()}
             return {"preview":cut.model_dump(),"seconds":round(cut.end-cut.start,3)}
         if name=="draft_action":
+            if args["action"]=="undo" and self.pending_edits and self.pending_edits[-1][0] is self.data.cut:
+                _,self.data.cut,self.result=self.pending_edits.pop()
+                self.edit_recovery=None
+                return {"draft_action":"undo","preview":self.data.cut.model_dump()}
             self.result[args["action"]]=True
             return {"draft_action":args["action"]}
         raise ValueError("Unknown tool")

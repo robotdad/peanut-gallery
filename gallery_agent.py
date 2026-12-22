@@ -100,6 +100,10 @@ ending before the next unrelated shot. Use choose_youtube with absolute video se
 from the inspected excerpt. If the action is missing, inspect another window. Never
 pass off an opening sample or a link as the requested moment. Imports happen automatically.
 Once attached, use the editing tools. Only report a changed word after the tool succeeds.
+When asked to take a specific amount off one end of the current GIF, use trim_edge
+once with that edge and the positive number of seconds to remove. This also applies
+to retries of earlier trim requests. Keep the opposite boundary fixed. Do not search
+for shots or use edit_current for this. Verify the returned duration before replying.
 For a visual trim of an attached YouTube GIF, inspect_preview_frames shows the actual
 current preview from zero. Look at the ordered movement and use trim_preview with the
 first and last seconds to keep. For a gesture and reveal, retain the movement into the
@@ -135,6 +139,9 @@ SPECS = {
  "apply_clip_subtitle": ("Place a verified spoken line on the current GIF while preserving its footage and surface lettering. Use a contiguous phrase from read_clip_subtitles. Both times are seconds relative to the GIF; end the caption before a silent reveal.",{"text":{"type":"string","maxLength":120},"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}},["text","start","end"]),
  "read_clip_subtitles": ("Read verified English subtitle cues overlapping the current YouTube GIF, timed from the start of the cut.", {}, []),
  "inspect_preview_frames": ("See ordered, time-labelled frames of the attached YouTube GIF. Times start at zero in the current preview.", {}, []),
+ "trim_edge": ("Shorten the current GIF at one end by a duration. Preserve the other edge, caption placement and remaining dialogue.",
+               {"edge":{"type":"string","enum":["start","end"]},
+                "seconds":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":12}}, ["edge","seconds"]),
  "trim_preview": ("Keep the range [start,end] in the current preview. Both are seconds from its beginning, exactly as labelled by inspect_preview_frames. Preserves captions and source.", {"start":{"type":"number","minimum":0},"end":{"type":"number","exclusiveMinimum":0}}, ["start","end"]),
  "preview_group_reaction": ("Try up to six different reaction search hit numbers at a time. quiet defaults to true for an awkward hold; set false for an animated crowd. Select a speaker shot followed by a separate shot with multiple visible faces. Caption only the speaker. If none fit, search other scenes.", {"hits":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":6},"caption":{"type":"string","minLength":1,"maxLength":100},"quiet":{"type":"boolean"},"other_sources":{"type":"boolean"}}, ["hits","caption"]),
  "inspect_cut": ("Inspect shots inside, before or after the selected cut. Returns absolute source times and ranked visual descriptions.", {"window":{"type":"string","enum":["current","before","after"]},"descriptions":{"type":"array","items":{"type":"string","maxLength":100},"minItems":1,"maxItems":4}}, ["descriptions"]),

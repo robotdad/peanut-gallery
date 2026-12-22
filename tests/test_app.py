@@ -520,6 +520,29 @@ class Troop(unittest.TestCase):
             self.assertEqual(result["preview"], dict(original, lines=lines, caption=""))
             self.assertIsNone(tools.edit_recovery)
 
+    def test_trim_one_edge_after_undoing_an_unpublished_shift(self):
+        data=server.Turn(query="half a second off the end", duration=4000,
+                         cut=dict(start=3015.428,end=3019.262,caption="Routine mischief.",position="top"))
+        tools=gallery_tools.GalleryTools(data,{"uid":"probe"})
+        original=data.cut.model_dump()
+        tools.invoke("edit_current",{"change":{"start_shift":.5,"end_shift":.5}})
+        undo=tools.invoke("draft_action",{"action":"undo"})
+        self.assertEqual(undo["preview"],original)
+        self.assertFalse(tools.result)
+        for amount in (0,-.5,3.834):
+            with self.assertRaises(server.HTTPException):
+                tools.invoke("trim_edge",{"edge":"end","seconds":amount})
+        with patch.object(vision,"locate",side_effect=AssertionError):
+            result=tools.invoke("trim_edge",{"edge":"end","seconds":.5})
+            self.assertEqual(result["seconds"],3.334)
+            self.assertEqual(tools.result,{"cut":dict(original,end=3018.762)})
+            tools.invoke("draft_action",{"action":"undo"})
+            tools.invoke("edit_current",{"change":{"end_shift":-.5,"search_adjacent":"after"}})
+            self.assertEqual(tools.result,{"cut":dict(original,end=3018.762)})
+        tools.invoke("trim_edge",{"edge":"start","seconds":.25})
+        self.assertEqual(data.cut.start,3015.678)
+        self.assertEqual(data.cut.end,3018.762)
+
     def test_agent_edits_validate_and_retime(self):
         data=server.Turn(query="trim",provider="codex",cut=dict(start=.2,end=2.9,
             lines=[dict(start=.2,end=1,text="Coffee?"),dict(start=1.2,end=2.6,text="Yes!")]),
