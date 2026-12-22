@@ -18,6 +18,15 @@ For a private LAN with UGOS, Linux systemd, nginx with auth_request, Python 3.11
 4. Enable and start APP-auth.socket, one APP-code@USERNAME.socket per member, APP-web.service, APP-update.path and APP-update.timer. Check login, account isolation, read-only mounts, preview, save, restart and recovery before inviting users. Keep real credentials, model files, databases, media and private configuration outside Git.
 5. Back up the private state and configuration with writers stopped. Test restores separately. Before removing or reassigning a NAS account, stop its recovery socket and service, revoke its keys and remembered devices, remove the mapping in both broker and app configuration, and restart both services. Never reuse an application ID.
 
+## HTTPS and reverse proxies
+
+Set `origin` to the address people open in their browser, such as `https://gallery.example.test`. HTTPS defaults to port 443. Include the port for a nonstandard public listener. The installer normalizes an explicit `:443` to the portless origin.
+
+- **Direct HTTPS** uses `ip`, `cert` and `key`. The generated nginx listener terminates TLS on the origin port.
+- **Local reverse proxy** uses a `reverse_proxy` object with `listen_ip`, `listen_port` and `trusted_ip`. The first two specify the private HTTP listener. The last is the single source address nginx sees from the proxy. Terminate TLS at the proxy, preserve the public Host header and set X-Forwarded-For to the client address. Restrict the private listener to the proxy. The template checks the connecting peer before applying the LAN policy to the forwarded address.
+
+Use a consistent origin for sign-in and app requests. Test login, saving a draft and opening the updates page through the public-facing URL. Keep actual host names, addresses and certificates in private installation files.
+
 ## Releases
 
 Keep a dedicated Ed25519 signing key on the release machine. Distribute its public key independently. From a clean checkout after testing, substitute your app slug, tag and key path.
